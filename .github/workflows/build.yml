@@ -40,6 +40,10 @@ jobs:
           awk -v add="$(cat device.mk)" '{print} /^TARGET_DEVICES \+= tenda_ac9$/{print add}' \
             $T/image/Makefile > mk && mv mk $T/image/Makefile
           grep -n -A10 'Device/tenda_ac6-v1' $T/image/Makefile
+          # 3 LANs + WAN (o padrao do bcm53xx assume lan1..lan4)
+          N=$T/base-files/etc/board.d/02_network
+          sed -i 's/^\tphicomm,k3)$/\tphicomm,k3 | \\\n\ttenda,ac6-v1)/' $N
+          grep -n -A2 'tenda,ac6-v1' $N
 
       - name: Cache do dl
         uses: actions/cache@v4
