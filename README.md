@@ -16,6 +16,16 @@ Da NVRAM do aparelho:
 - `device.mk` — perfil de imagem (TRX, igual ao AC9, sem USB).
 - `config.seed` — alvo, initramfs e b43.
 
+O `wl.ko` original (9.10.178.27) so traz ucode de verdade para as duas
+revs da placa: `d11ucode30_mimo` e `d11ucode56` (os demais sao stubs).
+Para extrair no formato do b43 (fora do git, proprietario):
+
+    python3 tools/wlfw.py <rootfs>/lib/modules/2.6.36.4brcmarm/kernel/drivers/net/wl/wl.ko fw \
+      u:d11ucode56:ucode56.fw i:d11ac24initvals56:ac24initvals56.fw \
+      i:d11ac24bsinitvals56:ac24bsinitvals56.fw \
+      i:d11ac24initvals56core1:ac24initvals56core1.fw \
+      u:d11ucode30_mimo:ucode30_mimo.fw
+
 Teste: primeiro o initramfs pela RAM (CFE + TFTP), sem gravar.
 Recuperacao: CFE (Ctrl-C) + TFTP com cabo; firmware original em
 `rotava-wrt/base/tenda-ac6-v1.trx`.

@@ -1,1 +1,3 @@
 .claude/
+# ucode/initvals proprietarios extraidos do wl.ko (tools/wlfw.py)
+fw/
