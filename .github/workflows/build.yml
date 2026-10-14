@@ -2,8 +2,12 @@ name: openwrt-tenda-ac6
 
 on:
   push:
-    paths-ignore:
-      - '**.md'
+    paths:
+      - 'dts/**'
+      - 'patches/**'
+      - 'device.mk'
+      - 'config.seed'
+      - '.github/workflows/build.yml'
   workflow_dispatch:
 
 env:
