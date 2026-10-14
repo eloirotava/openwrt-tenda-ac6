@@ -1,0 +1,46 @@
+name: dtbs-check
+
+# Valida o DTS do AC6 contra os schemas do kernel (dtschema).
+
+on:
+  push:
+    paths:
+      - 'dts/**'
+      - 'patches/kernel/**'
+      - '.github/workflows/dtcheck.yml'
+  workflow_dispatch:
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Dependencias
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential flex bison libyaml-dev \
+            gcc-arm-linux-gnueabihf
+          pip install --user dtschema yamllint
+
+      - name: Linux 6.12 + patch do AC6
+        run: |
+          git clone -q --depth 1 -b v6.12 https://github.com/torvalds/linux.git linux
+          patch -d linux -p1 -F0 < patches/kernel/311-ARM-dts-BCM53573-Add-Tenda-AC6-v1.patch
+
+      - name: dtbs_check
+        run: |
+          cd linux
+          export ARCH=arm CROSS_COMPILE=arm-linux-gnueabihf- PATH=$HOME/.local/bin:$PATH
+          make multi_v7_defconfig >/dev/null
+          ./scripts/config -e ARCH_BCM -e ARCH_BCM_53573
+          make olddefconfig >/dev/null
+          for d in bcm47189-tenda-ac6-v1 bcm47189-tenda-ac9; do
+            echo "== $d"
+            make CHECK_DTBS=y broadcom/$d.dtb 2>&1 | tee ../$d.log | grep -v '^  ' || true
+          done
+          echo "== avisos so do AC6 (fora os que o AC9 upstream tambem tem)"
+          sed 's/tenda-ac9/X/g' ../bcm47189-tenda-ac9.log | sed 's/^.*\.dtb: //' | sort -u > ../ac9.txt
+          sed 's/tenda-ac6-v1/X/g' ../bcm47189-tenda-ac6-v1.log | sed 's/^.*\.dtb: //' | sort -u > ../ac6.txt
+          comm -13 ../ac9.txt ../ac6.txt | tee ../so-ac6.txt
