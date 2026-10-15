@@ -17,7 +17,8 @@ fd = os.open(dev, os.O_RDWR | os.O_NOCTTY)
 a = termios.tcgetattr(fd)
 a[4] = a[5] = getattr(termios, "B" + baud)
 a[0] = a[1] = a[3] = 0
-a[2] |= termios.CS8 | termios.CLOCAL | termios.CREAD
+# do zero: um flag velho (ex.: BOTHER do baudscan) prende a velocidade errada
+a[2] = termios.CS8 | termios.CLOCAL | termios.CREAD | getattr(termios, "B" + str(baud))
 termios.tcsetattr(fd, termios.TCSANOW, a)
 log = open(logf, "wb")
 buf = b""
@@ -53,12 +54,17 @@ def typ(line):
         pump(0.03)
 
 
-os.write(fd, b"\r")
-pump(0.5)
-os.write(fd, b"exit\r")
-pump(0.5)
-os.write(fd, b"reboot\r")
-if not wait_for(b"Please choose the operation", 60):
+# WAIT=1: so espera o menu (religar a placa na mao).  Assim o firmware da
+# flash nao roda antes, e o I-cache comeca limpo: o U-Boot 1.1.3 nao
+# invalida o I-cache antes de saltar para uma imagem standalone, e o stub
+# que ja rodou no mesmo endereco fica no cache (o novo da "ZzE").
+if os.environ.get("WAIT") != "1":
+    os.write(fd, b"\r")
+    pump(0.5)
+    os.write(fd, b"exit\r")
+    pump(0.5)
+    os.write(fd, b"reboot\r")
+if not wait_for(b"Please choose the operation", 180):
     sys.exit("menu do U-Boot nao apareceu")
 for _ in range(30):
     os.write(fd, b"4")
@@ -68,14 +74,22 @@ for _ in range(30):
 if not wait_for(b"#", 15):
     sys.exit("prompt do U-Boot nao apareceu")
 pump(0.5)
-for cmd in ("setenv ipaddr " + ip, "setenv serverip " + srv,
-            "tftpboot " + addr + " " + fn):
+pre = [c for c in os.environ.get("PRE", "").split(";") if c.strip()]
+for cmd in pre + ["setenv ipaddr " + ip, "setenv serverip " + srv,
+                  "tftpboot " + addr + " " + fn]:
     typ(cmd)
     pump(1)
 if not wait_for(b"Bytes transferred", 60):
     sys.exit("tftp nao terminou; veja o log")
 pump(1)
-typ("bootm " + addr)
-print("bootm enviado; acompanhando o boot")
+# GO=<entrada>: o arquivo e a carga crua (sem header uImage) carregada em
+# kseg1 (0xa...), direto na RAM sem passar pelo D-cache; salta com go.
+# O bootm copia pelo D-cache e o salto pode pegar linhas ainda nao gravadas.
+if os.environ.get("GO"):
+    typ("go " + os.environ["GO"])
+    print("go enviado; acompanhando o boot")
+else:
+    typ("bootm " + addr)
+    print("bootm enviado; acompanhando o boot")
 pump(90)
 print("fim; log em", logf)

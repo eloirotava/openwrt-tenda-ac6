@@ -15,10 +15,17 @@ a = termios.tcgetattr(fd)
 sp = getattr(termios, "B%d" % baud)
 a[4] = a[5] = sp
 a[0] = a[1] = a[3] = 0
-a[2] |= termios.CS8 | termios.CLOCAL | termios.CREAD
+# do zero: um flag velho (ex.: BOTHER do baudscan) prende a velocidade errada
+a[2] = termios.CS8 | termios.CLOCAL | termios.CREAD | getattr(termios, "B" + str(baud))
 termios.tcsetattr(fd, termios.TCSANOW, a)
+gap = float(os.environ.get("GAP", "0"))  # pausa entre caracteres (s)
 for c in sys.argv[4:]:
-    os.write(fd, c.encode() + b"\r")
+    if gap:
+        for ch in c.encode() + b"\r":
+            os.write(fd, bytes([ch]))
+            time.sleep(gap)
+    else:
+        os.write(fd, c.encode() + b"\r")
     time.sleep(wait)
     out = b""
     while select.select([fd], [], [], 0.4)[0]:
