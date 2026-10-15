@@ -61,10 +61,12 @@ def typ(line):
 if os.environ.get("WAIT") != "1":
     os.write(fd, b"\r")
     pump(0.5)
-    os.write(fd, b"exit\r")
+    os.write(fd, b"up\r")
+    pump(0.5)
+    os.write(fd, b"up\r")
     pump(0.5)
     os.write(fd, b"reboot\r")
-if not wait_for(b"Please choose the operation", 180):
+if not wait_for(b"Please choose the operation", int(os.environ.get("MENU_WAIT", "180"))):
     sys.exit("menu do U-Boot nao apareceu")
 for _ in range(30):
     os.write(fd, b"4")
