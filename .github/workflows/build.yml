@@ -31,6 +31,10 @@ jobs:
         run: |
           git clone -q --depth 1 -b "$OPENWRT_TAG" https://github.com/openwrt/openwrt.git src
           git -C src log -1 --format='%h %cd %s'
+          # O clone deixa tudo com data de agora; o make acharia o toolchain
+          # restaurado do cache mais velho que os fontes e refaria tudo.
+          # Datas fixas antigas: so o que a gente muda depois fica "novo".
+          find src -path src/.git -prune -o -exec touch -h -d '2020-01-01 00:00:00' {} +
 
       - name: Aparelho Tenda AC6 v1
         run: |
@@ -52,6 +56,27 @@ jobs:
           key: dl-${{ env.OPENWRT_TAG }}-${{ hashFiles('config.seed') }}
           restore-keys: dl-${{ env.OPENWRT_TAG }}-
 
+      # toolchain e ferramentas do host: o grosso do tempo e nao mudam entre
+      # builds do mesmo tag/alvo
+      - name: Cache do toolchain
+        uses: actions/cache@v4
+        with:
+          path: |
+            src/staging_dir/host
+            src/staging_dir/hostpkg
+            src/staging_dir/toolchain-*
+            src/build_dir/host
+            src/build_dir/hostpkg
+            src/build_dir/toolchain-*
+          key: toolchain-${{ env.OPENWRT_TAG }}-bcm53xx-v1
+
+      - name: Cache do ccache
+        uses: actions/cache@v4
+        with:
+          path: src/.ccache
+          key: ccache-${{ env.OPENWRT_TAG }}-bcm53xx-${{ github.sha }}
+          restore-keys: ccache-${{ env.OPENWRT_TAG }}-bcm53xx-
+
       - name: Feeds e config
         run: |
           cd src
@@ -68,7 +93,10 @@ jobs:
         run: |
           cd src
           make download -j8 >/dev/null
+          T0=$(date +%s)
           make -j$(nproc) || make -j1 V=s 2>&1 | tail -80
+          echo "compilacao: $(( ($(date +%s) - T0) / 60 )) min"
+          ls staging_dir/host/bin/ccache >/dev/null 2>&1 && staging_dir/host/bin/ccache -s -d .ccache | head -12 || true
 
       - name: Artefatos
         run: |
