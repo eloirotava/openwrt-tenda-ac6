@@ -1,0 +1,31 @@
+From: Developer <dev@localhost>
+Subject: [PATCH] net: dsa: tag_brcm: finish checksum before the legacy FCS
+
+brcm_leg_fcs_tag_xmit() computes the frame FCS over skb->data, but the
+skb may still be non linear or carry CHECKSUM_PARTIAL (L4 checksum filled
+in later by the conduit or by validate_xmit_skb()).  The FCS then does not
+match the frame and the switch drops it: on a Tenda AC6 (BCM53573 internal
+BCM5325) every TCP SYN-ACK was lost, while RSTs and ICMP went through.
+Linearize the skb and resolve CHECKSUM_PARTIAL first.
+
+Signed-off-by: Developer <dev@localhost>
+---
+
+--- a/net/dsa/tag_brcm.c
++++ b/net/dsa/tag_brcm.c
+@@ -331,6 +331,15 @@
+ 	if (__skb_put_padto(skb, ETH_ZLEN + BRCM_LEG_TAG_LEN, false))
+ 		return NULL;
+ 
++	/* The FCS covers the whole frame: it must be linear and its L4
++	 * checksum final before the CRC is computed, otherwise the switch
++	 * drops it (e.g. every TCP SYN-ACK with checksum offload).
++	 */
++	if (skb_linearize(skb))
++		return NULL;
++	if (skb->ip_summed == CHECKSUM_PARTIAL && skb_checksum_help(skb))
++		return NULL;
++
+ 	fcs_len = skb->len;
+ 	fcs_val = cpu_to_le32(crc32_le(~0, skb->data, fcs_len) ^ ~0);
+ 

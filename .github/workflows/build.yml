@@ -7,6 +7,7 @@ on:
       - 'patches/**'
       - 'device.mk'
       - 'config.seed'
+      - 'files/**'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
@@ -40,6 +41,8 @@ jobs:
         run: |
           T=src/target/linux/bcm53xx
           cp -v patches/kernel/*.patch $T/patches-6.12/
+          # arquivos extras na imagem (uci-defaults etc.)
+          cp -rv files src/files
           # perfil logo depois do tenda_ac9
           awk -v add="$(cat device.mk)" '{print} /^TARGET_DEVICES \+= tenda_ac9$/{print add}' \
             $T/image/Makefile > mk && mv mk $T/image/Makefile
