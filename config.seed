@@ -17,3 +17,7 @@ CONFIG_KERNEL_EARLY_PRINTK=y
 # ccache (dir: src/.ccache, em cache no GHA)
 CONFIG_DEVEL=y
 CONFIG_CCACHE=y
+# depuracao do MDIO/switch pelo console (tirar depois)
+CONFIG_KERNEL_DEVMEM=y
+CONFIG_BUSYBOX_CUSTOM=y
+CONFIG_BUSYBOX_CONFIG_DEVMEM=y
