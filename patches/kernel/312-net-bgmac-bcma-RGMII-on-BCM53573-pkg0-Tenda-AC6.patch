@@ -40,16 +40,27 @@ Signed-off-by: Developer <dev@localhost>
  static int bgmac_probe(struct bcma_device *core)
  {
  	struct bcma_chipinfo *ci = &core->bus->chipinfo;
-@@ -198,6 +210,8 @@
+@@ -198,6 +210,19 @@
  	    !(ci->id == BCMA_CHIP_ID_BCM53573 && core->core_unit == 1)) {
  		struct phy_device *phydev;
  
-+		if (bgmac_53573_rgmii())
++		/*
++		 * O b53 procura o switch durante o registro do MDIO, antes do
++		 * bgmac_chip_reset: ligar o core e por a interface em RGMII
++		 * (chipctl 4) ja aqui.  et0mdcport=0: MDIO no gmac0.
++		 */
++		if (bgmac_53573_rgmii() && core->core_unit == 0) {
 +			bcma_core_enable(core, 0);
++			bcma_chipco_chipctl_maskset(&core->bus->drv_cc, 4,
++				~(BGMAC_CHIPCTL_4_IF_TYPE_MASK |
++				  BGMAC_CHIPCTL_4_SW_TYPE_MASK),
++				BGMAC_CHIPCTL_4_IF_TYPE_RGMII |
++				BGMAC_CHIPCTL_4_SW_TYPE_RGMII);
++		}
  		mii_bus = bcma_mdio_mii_register(bgmac);
  		if (IS_ERR(mii_bus)) {
  			err = PTR_ERR(mii_bus);
-@@ -251,11 +265,11 @@
+@@ -251,11 +276,11 @@
  	case BCMA_CHIP_ID_BCM53573:
  		bgmac->feature_flags |= BGMAC_FEAT_CLKCTLST;
  		bgmac->feature_flags |= BGMAC_FEAT_SET_RXQ_CLK;
@@ -63,7 +74,7 @@ Signed-off-by: Developer <dev@localhost>
  				bgmac->feature_flags |=
  					BGMAC_FEAT_CC4_IF_SW_TYPE_RGMII;
  		} else if (core->core_unit == 1) {
-@@ -287,7 +301,8 @@
+@@ -287,7 +312,8 @@
  		bgmac->feature_flags |= BGMAC_FEAT_SET_RXQ_CLK;
  	}
  
