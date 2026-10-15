@@ -78,10 +78,17 @@
 };
 
 /*
- * CPU na porta 8 (gmac0), como o Tenda AC9 do OpenWrt.  Com as portas 5 e 8
- * declaradas o b53 falhava ("failed to register switch", -EINVAL) no 1o boot
- * pela RAM (2026-10-15).  O gmac0 e o que acha o switch (PHY 30).
+ * Switch INTERNO do BCM53573 pacote 0: BCM5325 (10/100, 6 portas).  CPU na
+ * porta 5 (NVRAM: vlan1ports=0 1 2 5*, vlan2ports=3 5), no gmac0 (o core
+ * com o switch anexado, IOST_ATTACHED), link MII de 100 Mbit/s.
  */
+&gmac0 {
+	fixed-link {
+		speed = <100>;
+		full-duplex;
+	};
+};
+
 &switch {
 	status = "okay";
 
@@ -102,8 +109,16 @@
 			label = "wan";
 		};
 
-		port@8 {
+		port@5 {
 			label = "cpu";
+			ethernet = <&gmac0>;
+
+			fixed-link {
+				speed = <100>;
+				full-duplex;
+			};
 		};
+
+		/delete-node/ port@8;
 	};
 };
