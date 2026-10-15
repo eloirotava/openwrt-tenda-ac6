@@ -1,0 +1,85 @@
+From: Developer <dev@localhost>
+Subject: [PATCH] net: bgmac: bcma: bring up the internal switch early on Tenda AC6
+
+The Tenda AC6 v1 uses a BCM53573 in package 0, which has the robo switch
+inside the chip (the BCM47189 package of the Tenda AC9 uses an external
+BCM53125 on RGMII instead).  The switch only gets its clock and leaves
+reset in bgmac_chip_reset(), but b53 probes it while the MDIO bus is
+registered, before that, and fails ("failed to register switch").  Enable
+the core with the switch clock and release the switch reset before
+registering the MDIO bus.  Also skip the MISC PLL request, which is never
+acknowledged on this board (timeout on BCMA_CLKCTLST).
+
+Found in the Broadcom et/bcmrobo sources: package 0 of the BCM53573 has
+an "internal robo switch".
+
+Signed-off-by: Developer <dev@localhost>
+---
+
+--- a/drivers/net/ethernet/broadcom/bgmac-bcma.c
++++ b/drivers/net/ethernet/broadcom/bgmac-bcma.c
+@@ -10,8 +10,10 @@
+ 
+ #include <linux/bcma/bcma.h>
+ #include <linux/brcmphy.h>
++#include <linux/delay.h>
+ #include <linux/etherdevice.h>
+ #include <linux/of_mdio.h>
++#include <linux/of.h>
+ #include <linux/of_net.h>
+ #include "bgmac.h"
+ 
+@@ -121,6 +123,34 @@
+ MODULE_DEVICE_TABLE(bcma, bgmac_bcma_tbl);
+ 
+ /* http://bcm-v4.sipsolutions.net/mac-gbit/gmac/chipattach */
++/*
++ * Tenda AC6 v1: BCM53573 package 0, com o switch robo INTERNO ao chip
++ * (o pacote BCM47189 do AC9 usa um BCM53125 externo em RGMII).  O switch
++ * so sai de reset e ganha clock no bgmac_chip_reset, mas o b53 procura o
++ * switch ja no registro do MDIO: ligar o core com o clock do switch e
++ * tira-lo do reset antes.  O pedido do MISC PLL nunca e atendido aqui
++ * (timeout em BCMA_CLKCTLST) e fica de fora.
++ */
++static bool bgmac_53573_pkg0_sw(void)
++{
++	return of_machine_is_compatible("tenda,ac6-v1");
++}
++
++static void bgmac_53573_pkg0_sw_up(struct bcma_device *core)
++{
++	u32 iost = bcma_aread32(core, BCMA_IOST);
++
++	if (!(iost & BGMAC_BCMA_IOST_ATTACHED)) {
++		bcma_core_enable(core, 0);
++		return;
++	}
++	bcma_core_enable(core, BGMAC_BCMA_IOCTL_SW_CLKEN |
++			       BGMAC_BCMA_IOCTL_SW_RESET);
++	bcma_awrite32(core, BCMA_IOCTL,
++		      bcma_aread32(core, BCMA_IOCTL) & ~BGMAC_BCMA_IOCTL_SW_RESET);
++	msleep(10);
++}
++
+ static int bgmac_probe(struct bcma_device *core)
+ {
+ 	struct bcma_chipinfo *ci = &core->bus->chipinfo;
+@@ -198,6 +228,8 @@
+ 	    !(ci->id == BCMA_CHIP_ID_BCM53573 && core->core_unit == 1)) {
+ 		struct phy_device *phydev;
+ 
++		if (bgmac_53573_pkg0_sw() && core->core_unit == 0)
++			bgmac_53573_pkg0_sw_up(core);
+ 		mii_bus = bcma_mdio_mii_register(bgmac);
+ 		if (IS_ERR(mii_bus)) {
+ 			err = PTR_ERR(mii_bus);
+@@ -287,7 +319,8 @@
+ 		bgmac->feature_flags |= BGMAC_FEAT_SET_RXQ_CLK;
+ 	}
+ 
+-	if (!bgmac_is_bcm4707_family(core) && core->id.rev > 2)
++	if (!bgmac_is_bcm4707_family(core) && core->id.rev > 2 &&
++	    !bgmac_53573_pkg0_sw())
+ 		bgmac->feature_flags |= BGMAC_FEAT_MISC_PLL_REQ;
+ 
+ 	if (core->id.id == BCMA_CORE_4706_MAC_GBIT) {
