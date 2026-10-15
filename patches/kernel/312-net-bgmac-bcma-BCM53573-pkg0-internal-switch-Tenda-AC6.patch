@@ -7,7 +7,9 @@ BCM53125 on RGMII instead).  The switch only gets its clock and leaves
 reset in bgmac_chip_reset(), but b53 probes it while the MDIO bus is
 registered, before that, and fails ("failed to register switch").  Enable
 the core with the switch clock and release the switch reset before
-registering the MDIO bus.  Also skip the MISC PLL request, which is never
+registering the MDIO bus, and turn on the MDIO clock (PHY_CNTL MTE),
+which bgmac only sets in bgmac_chip_reset() too.  Also skip the MISC PLL
+request, which is never
 acknowledged on this board (timeout on BCMA_CLKCTLST).
 
 Found in the Broadcom et/bcmrobo sources: package 0 of the BCM53573 has
@@ -29,7 +31,7 @@ Signed-off-by: Developer <dev@localhost>
  #include <linux/of_net.h>
  #include "bgmac.h"
  
-@@ -121,6 +123,34 @@
+@@ -121,6 +123,45 @@
  MODULE_DEVICE_TABLE(bcma, bgmac_bcma_tbl);
  
  /* http://bcm-v4.sipsolutions.net/mac-gbit/gmac/chipattach */
@@ -61,19 +63,32 @@ Signed-off-by: Developer <dev@localhost>
 +	msleep(10);
 +}
 +
++/*
++ * O clock do MDIO (MTE) so e ligado no bgmac_chip_reset; sem ele toda
++ * leitura do b53 da timeout em BGMAC_PHY_ACCESS.  0x10 e o divisor que o
++ * hardware fica usando depois do boot (PHY_CNTL = 0x00900000).
++ */
++static void bgmac_53573_pkg0_mdc_on(struct bcma_device *core)
++{
++	bcma_maskset32(core, BGMAC_PHY_CNTL, ~BGMAC_PC_MCT_MASK,
++		       BGMAC_PC_MTE | (0x10 << BGMAC_PC_MCT_SHIFT));
++}
++
  static int bgmac_probe(struct bcma_device *core)
  {
  	struct bcma_chipinfo *ci = &core->bus->chipinfo;
-@@ -198,6 +228,8 @@
+@@ -198,6 +239,10 @@
  	    !(ci->id == BCMA_CHIP_ID_BCM53573 && core->core_unit == 1)) {
  		struct phy_device *phydev;
  
-+		if (bgmac_53573_pkg0_sw() && core->core_unit == 0)
++		if (bgmac_53573_pkg0_sw() && core->core_unit == 0) {
 +			bgmac_53573_pkg0_sw_up(core);
++			bgmac_53573_pkg0_mdc_on(core);
++		}
  		mii_bus = bcma_mdio_mii_register(bgmac);
  		if (IS_ERR(mii_bus)) {
  			err = PTR_ERR(mii_bus);
-@@ -287,7 +319,8 @@
+@@ -287,7 +332,8 @@
  		bgmac->feature_flags |= BGMAC_FEAT_SET_RXQ_CLK;
  	}
  
