@@ -19,7 +19,7 @@ Signed-off-by: Developer <dev@localhost>
  dtb-$(CONFIG_ARCH_BCM_CYGNUS) += \
 --- /dev/null
 +++ b/arch/arm/boot/dts/broadcom/bcm47189-tenda-ac6-v1.dts
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,109 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
 +/*
 + * Tenda AC6 v1: BCM53573 (BCM47189), 64 MB RAM, 8 MB SPI.
@@ -100,9 +100,9 @@ Signed-off-by: Developer <dev@localhost>
 +};
 +
 +/*
-+ * NVRAM: vlan1ports=0 1 2 5*, vlan2ports=3 5 -> CPU na porta 5 (gmac1).
-+ * O AC9 usa a porta 8 (gmac0); as duas ficam declaradas ate o primeiro
-+ * boot mostrar qual passa trafego.
++ * CPU na porta 8 (gmac0), como o Tenda AC9 do OpenWrt.  Com as portas 5 e 8
++ * declaradas o b53 falhava ("failed to register switch", -EINVAL) no 1o boot
++ * pela RAM (2026-10-15).  O gmac0 e o que acha o switch (PHY 30).
 + */
 +&switch {
 +	status = "okay";
@@ -122,10 +122,6 @@ Signed-off-by: Developer <dev@localhost>
 +
 +		port@3 {
 +			label = "wan";
-+		};
-+
-+		port@5 {
-+			label = "cpu";
 +		};
 +
 +		port@8 {
