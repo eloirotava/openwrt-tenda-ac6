@@ -41,6 +41,9 @@ jobs:
         run: |
           T=src/target/linux/bcm53xx
           cp -v patches/kernel/*.patch $T/patches-6.12/
+          if ls patches/mac80211/*.patch >/dev/null 2>&1; then
+            cp -v patches/mac80211/*.patch src/package/kernel/mac80211/patches/brcm/
+          fi
           # arquivos extras na imagem (uci-defaults etc.)
           cp -rv files src/files
           # perfil logo depois do tenda_ac9
@@ -85,6 +88,10 @@ jobs:
           cd src
           ./scripts/feeds update -a >/dev/null
           ./scripts/feeds install -a >/dev/null
+          if ls ../patches/mac80211/*.patch >/dev/null 2>&1; then
+            M=$(dirname $(find package feeds -path '*kernel/mac80211/Makefile' | head -1))
+            cp -v ../patches/mac80211/*.patch "$M/patches/brcm/"
+          fi
           # seed depois dos feeds (o feeds install reescreve o .config)
           cp ../config.seed .config
           make defconfig
@@ -106,6 +113,7 @@ jobs:
           mkdir out
           cp -v src/bin/targets/bcm53xx/generic/*tenda_ac6-v1* out/ || true
           cp -v src/build_dir/target-*/linux-bcm53xx_generic/image-bcm47189-tenda-ac6-v1.dtb out/ 2>/dev/null || true
+          find src/build_dir/target-*/linux-bcm53xx_generic/*/backports-* -name 'b43.ko' -exec cp -v {} out/ \; || true
           ls -la out
           test -n "$(ls out/*squashfs* 2>/dev/null)"
 
