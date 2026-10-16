@@ -42,18 +42,20 @@
  static const u32 b43_ntab_tx_gain_ipa_2057_rev14_2g[] = {
  	0x50df002e, 0x50cf002d, 0x50bf002c, 0x50b7002b,
  	0x50af002a, 0x50a70029, 0x509f0029, 0x50970028,
-@@ -3697,6 +3732,11 @@
- 		return b43_nphy_get_ipa_gain_table(dev);
- 	} else if (b43_current_band(dev->wl) == NL80211_BAND_5GHZ) {
+@@ -3708,6 +3743,10 @@
+ 		default:
+ 			b43err(dev->wl, "No 5GHz EPA gain table available for this device\n");
+ 			return NULL;
+ 		}
+ 	} else {
  		switch (phy->rev) {
 +		case 17:
 +			if (phy->radio_rev == 14)
 +				return b43_ntab_tx_gain_epa_2057_rev14_2g;
 +			return b43_ntab_tx_gain_epa_rev3_hi_pwr_2g;
-+		case 16:
  		case 6:
  		case 5:
- 			return b43_ntab_tx_gain_epa_rev5_5g;
+ 			if (dev->dev->bus_sprom->fem.ghz2.extpa_gain == 3)
 --- a/drivers/net/wireless/broadcom/b43/phy_n.c	2026-10-16 08:43:38.880138448 -0300
 +++ b/drivers/net/wireless/broadcom/b43/phy_n.c	2026-10-16 08:43:38.880138448 -0300
 @@ -778,6 +778,9 @@
