@@ -1,6 +1,6 @@
 diff -ruN a/drivers/net/wireless/broadcom/b43/main.c b/drivers/net/wireless/broadcom/b43/main.c
---- a/drivers/net/wireless/broadcom/b43/main.c	2026-10-16 15:51:51.357389941 -0300
-+++ b/drivers/net/wireless/broadcom/b43/main.c	2026-10-16 15:51:51.445392217 -0300
+--- a/drivers/net/wireless/broadcom/b43/main.c	2026-10-16 16:12:02.479560176 -0300
++++ b/drivers/net/wireless/broadcom/b43/main.c	2026-10-16 16:12:02.631564012 -0300
 @@ -130,6 +130,7 @@
  	BCMA_CORE(BCMA_MANUF_BCM, BCMA_CORE_80211, 0x1E, BCMA_ANY_CLASS),
  	BCMA_CORE(BCMA_MANUF_BCM, BCMA_CORE_80211, 0x28, BCMA_ANY_CLASS),
@@ -121,8 +121,8 @@ diff -ruN a/drivers/net/wireless/broadcom/b43/main.c b/drivers/net/wireless/broa
  	    (core->id.rev == 0x17 || core->id.rev == 0x18)) {
  		pr_err("Support for cores revisions 0x17 and 0x18 disabled by module param allhwsupport=0. Try b43.allhwsupport=1\n");
 diff -ruN a/drivers/net/wireless/broadcom/b43/Makefile b/drivers/net/wireless/broadcom/b43/Makefile
---- a/drivers/net/wireless/broadcom/b43/Makefile	2026-10-16 15:51:51.361390044 -0300
-+++ b/drivers/net/wireless/broadcom/b43/Makefile	2026-10-16 15:51:51.449392320 -0300
+--- a/drivers/net/wireless/broadcom/b43/Makefile	2026-10-16 16:12:02.503560782 -0300
++++ b/drivers/net/wireless/broadcom/b43/Makefile	2026-10-16 16:12:02.651564517 -0300
 @@ -15,6 +15,7 @@
  b43-$(CPTCFG_B43_PHY_HT)	+= radio_2059.o
  b43-$(CPTCFG_B43_PHY_LCN)	+= phy_lcn.o tables_phy_lcn.o
@@ -133,8 +133,8 @@ diff -ruN a/drivers/net/wireless/broadcom/b43/Makefile b/drivers/net/wireless/br
  b43-y				+= dma.o
 diff -ruN a/drivers/net/wireless/broadcom/b43/phy_ac_20693.c b/drivers/net/wireless/broadcom/b43/phy_ac_20693.c
 --- a/drivers/net/wireless/broadcom/b43/phy_ac_20693.c	1969-12-31 21:00:00.000000000 -0300
-+++ b/drivers/net/wireless/broadcom/b43/phy_ac_20693.c	2026-10-16 15:51:51.469392837 -0300
-@@ -0,0 +1,308 @@
++++ b/drivers/net/wireless/broadcom/b43/phy_ac_20693.c	2026-10-16 16:12:02.695565628 -0300
+@@ -0,0 +1,313 @@
 +// SPDX-License-Identifier: GPL-2.0-or-later
 +/*
 + * Broadcom B43 wireless driver
@@ -441,11 +441,16 @@ diff -ruN a/drivers/net/wireless/broadcom/b43/phy_ac_20693.c b/drivers/net/wirel
 +		b43_phy_write(dev, 0x371 + i, ci->bw[i]);	/* ACPHY_BW1a.. */
 +	b43info(dev->wl, "20693: channel %u (%u MHz) tuned, VCOCAL1 0x%04x\n",
 +		ci->chan, ci->freq, b43_radio_read(dev, R20693(PLL_VCOCAL1, 0)));
++	/* ucode state: MACCTL, MACCMD, IRQ reason, PSM debug (PC) at 0x154, IFS */
++	b43err(dev->wl, "20693 MAC: MACCTL 0x%08x MACCMD 0x%08x IRQ 0x%08x PSMDBG 0x%08x IFSSTAT 0x%04x\n",
++	       b43_read32(dev, B43_MMIO_MACCTL), b43_read32(dev, B43_MMIO_MACCMD),
++	       b43_read32(dev, B43_MMIO_GEN_IRQ_REASON), b43_read32(dev, 0x154),
++	       b43_read16(dev, B43_MMIO_IFSSTAT));
 +	return 0;
 +}
 diff -ruN a/drivers/net/wireless/broadcom/b43/phy_ac.c b/drivers/net/wireless/broadcom/b43/phy_ac.c
---- a/drivers/net/wireless/broadcom/b43/phy_ac.c	2026-10-16 15:51:51.365390148 -0300
-+++ b/drivers/net/wireless/broadcom/b43/phy_ac.c	2026-10-16 15:51:51.465392734 -0300
+--- a/drivers/net/wireless/broadcom/b43/phy_ac.c	2026-10-16 16:12:02.527561387 -0300
++++ b/drivers/net/wireless/broadcom/b43/phy_ac.c	2026-10-16 16:12:02.655564618 -0300
 @@ -1576,6 +1576,9 @@
  		return 0;
  	}
@@ -466,8 +471,8 @@ diff -ruN a/drivers/net/wireless/broadcom/b43/phy_ac.c b/drivers/net/wireless/br
  		b43err(dev->wl, "AC-PHY: switch_channel(%u) is ported for radio 0x2069 only\n",
  		       new_channel);
 diff -ruN a/drivers/net/wireless/broadcom/b43/phy_ac.h b/drivers/net/wireless/broadcom/b43/phy_ac.h
---- a/drivers/net/wireless/broadcom/b43/phy_ac.h	2026-10-16 15:51:51.353389838 -0300
-+++ b/drivers/net/wireless/broadcom/b43/phy_ac.h	2026-10-16 15:51:51.433391907 -0300
+--- a/drivers/net/wireless/broadcom/b43/phy_ac.h	2026-10-16 16:12:02.443559268 -0300
++++ b/drivers/net/wireless/broadcom/b43/phy_ac.h	2026-10-16 16:12:02.627563911 -0300
 @@ -290,4 +290,9 @@
  /* main.c: the MAC-side steps, AC-PHY devices only (the 2.4 GHz core has no phy.ac); in phy_ac.c */
  void b43_ac_inittime(struct b43_wldev *dev, const char *step, u32 arg);
@@ -480,7 +485,7 @@ diff -ruN a/drivers/net/wireless/broadcom/b43/phy_ac.h b/drivers/net/wireless/br
  #endif /* LINUX_B43_PHY_AC_H_ */
 diff -ruN a/drivers/net/wireless/broadcom/b43/phy_ac_rev24_tbl.h b/drivers/net/wireless/broadcom/b43/phy_ac_rev24_tbl.h
 --- a/drivers/net/wireless/broadcom/b43/phy_ac_rev24_tbl.h	1969-12-31 21:00:00.000000000 -0300
-+++ b/drivers/net/wireless/broadcom/b43/phy_ac_rev24_tbl.h	2026-10-16 15:51:51.469392837 -0300
++++ b/drivers/net/wireless/broadcom/b43/phy_ac_rev24_tbl.h	2026-10-16 16:12:02.703565829 -0300
 @@ -0,0 +1,46 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +/* AC-PHY major rev 4 (rev 12/24) static tables: acphytbl_info_rev12 (values) */
@@ -530,7 +535,7 @@ diff -ruN a/drivers/net/wireless/broadcom/b43/phy_ac_rev24_tbl.h b/drivers/net/w
 +#endif
 diff -ruN a/drivers/net/wireless/broadcom/b43/radio_20693_chan.h b/drivers/net/wireless/broadcom/b43/radio_20693_chan.h
 --- a/drivers/net/wireless/broadcom/b43/radio_20693_chan.h	1969-12-31 21:00:00.000000000 -0300
-+++ b/drivers/net/wireless/broadcom/b43/radio_20693_chan.h	2026-10-16 15:51:51.469392837 -0300
++++ b/drivers/net/wireless/broadcom/b43/radio_20693_chan.h	2026-10-16 16:12:02.719566233 -0300
 @@ -0,0 +1,171 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +/* 20693 rev 23 channel tuning: chan_tuning_20693_rev15_pll_40MHz + _rffe_40MHz (values) */
@@ -705,7 +710,7 @@ diff -ruN a/drivers/net/wireless/broadcom/b43/radio_20693_chan.h b/drivers/net/w
 +#endif
 diff -ruN a/drivers/net/wireless/broadcom/b43/radio_20693.h b/drivers/net/wireless/broadcom/b43/radio_20693.h
 --- a/drivers/net/wireless/broadcom/b43/radio_20693.h	1969-12-31 21:00:00.000000000 -0300
-+++ b/drivers/net/wireless/broadcom/b43/radio_20693.h	2026-10-16 15:51:51.469392837 -0300
++++ b/drivers/net/wireless/broadcom/b43/radio_20693.h	2026-10-16 16:12:02.683565325 -0300
 @@ -0,0 +1,4100 @@
 +/* SPDX-License-Identifier: GPL-2.0-or-later */
 +/*
@@ -4809,7 +4814,7 @@ diff -ruN a/drivers/net/wireless/broadcom/b43/radio_20693.h b/drivers/net/wirele
 +#endif
 diff -ruN a/drivers/net/wireless/broadcom/b43/radio_20693_pref.h b/drivers/net/wireless/broadcom/b43/radio_20693_pref.h
 --- a/drivers/net/wireless/broadcom/b43/radio_20693_pref.h	1969-12-31 21:00:00.000000000 -0300
-+++ b/drivers/net/wireless/broadcom/b43/radio_20693_pref.h	2026-10-16 15:51:51.469392837 -0300
++++ b/drivers/net/wireless/broadcom/b43/radio_20693_pref.h	2026-10-16 16:12:02.695565628 -0300
 @@ -0,0 +1,91 @@
 +/* 20693 rev 23 preferred values (prefregs_20693_rev23_40MHz, 53573/47189-B0), addresses resolved by /root/tenda-5g/gen */
 +static const u16 b43_20693_rev23_prefregs[][2] = {
