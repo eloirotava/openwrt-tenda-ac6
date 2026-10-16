@@ -12,8 +12,6 @@ on:
       - '.github/workflows/b43.yml'
   workflow_dispatch:
 
-env:
-  SDK_URL: https://downloads.openwrt.org/releases/25.12.2/targets/bcm53xx/generic/openwrt-sdk-25.12.2-bcm53xx-generic_gcc-14.3.0_musl_eabi.Linux-x86_64.tar.zst
 
 jobs:
   kmod:
@@ -24,12 +22,17 @@ jobs:
 
       # SDK com o mac80211 compilado SEM os nossos patches; o b43 original
       # fica guardado em b43.orig para cada rodada partir dele.
+      - name: Release com o SDK da imagem
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "TAG=$(gh release list -R ${{ github.repository }} -L 20 --json tagName --jq '[.[]|select(.tagName|startswith("tenda-ac6-"))][0].tagName')" >> $GITHUB_ENV
+
       - name: Cache do SDK compilado
         id: sdk
         uses: actions/cache/restore@v4
         with:
           path: sdk
-          key: sdk-mac80211-acphy-v2-${{ env.SDK_URL }}
+          key: sdk-mac80211-acphy-v3-${{ env.TAG }}
 
       - name: Dependencias
         if: steps.sdk.outputs.cache-hit != 'true'
@@ -40,8 +43,10 @@ jobs:
 
       - name: SDK e mac80211 base
         if: steps.sdk.outputs.cache-hit != 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
         run: |
-          wget -q "$SDK_URL" -O sdk.tar.zst
+          gh release download "$TAG" -R ${{ github.repository }} -p 'openwrt-sdk-*' -O sdk.tar.zst
           mkdir sdk && tar -I zstd -xf sdk.tar.zst -C sdk --strip-components=1
           cd sdk
           ./scripts/feeds update base >/dev/null

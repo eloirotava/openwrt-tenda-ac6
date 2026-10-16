@@ -15,6 +15,9 @@ on:
 env:
   OPENWRT_TAG: v25.12.2
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-24.04
@@ -117,6 +120,18 @@ jobs:
           find src/build_dir/target-*/linux-bcm53xx_generic/*/backports-* -name 'b43.ko' -exec cp -v {} out/ \; || true
           ls -la out
           test -n "$(ls out/*squashfs* 2>/dev/null)"
+
+      # SDK desta imagem: os kmods do b43.yml so carregam no kernel dela
+      # (o SDK oficial tem outro struct module)
+      - name: Release com o SDK
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          SDK=$(ls src/bin/targets/bcm53xx/generic/openwrt-sdk-*.tar.zst)
+          TAG=tenda-ac6-${{ github.run_number }}
+          gh release create "$TAG" -R ${{ github.repository }} --target ${{ github.sha }} \
+            -t "OpenWrt 25.12.2 Tenda AC6 ($TAG)" -n "Imagem + SDK do run ${{ github.run_id }}" \
+            out/*squashfs.trx out/*initramfs.trx "$SDK"
 
       - uses: actions/upload-artifact@v4
         with:
