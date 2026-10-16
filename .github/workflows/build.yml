@@ -5,6 +5,7 @@ on:
     paths:
       - 'dts/**'
       - 'patches/**'
+      - '!patches/mac80211/**'
       - 'device.mk'
       - 'config.seed'
       - 'files/**'
