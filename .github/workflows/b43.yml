@@ -86,6 +86,9 @@ jobs:
           curl -sL https://github.com/openwrt/backports/releases/download/backports-v$V/backports-$V.tar.zst | tar --zstd -x -C /tmp
           rm -rf $B && cp -a /tmp/backports-$V/drivers/net/wireless/broadcom/b43 $B
           M=$(dirname $(find feeds package -path '*kernel/mac80211/Makefile' | head -1))
+          # so a parte do b43 do build/400 (debugfs na API do 6.12)
+          sudo apt-get install -y patchutils >/dev/null
+          filterdiff -i '*/drivers/net/wireless/broadcom/b43/*' $M/patches/build/400-*.patch | patch -d $BP -p1 -F0
           for p in $M/patches/brcm/81*-b43*.patch ../patches/mac80211/*.patch; do
             echo "== $p"; patch -d $BP -p1 -F0 < $p
           done
