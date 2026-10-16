@@ -95,6 +95,9 @@ jobs:
           if ls ../patches/mac80211/*.patch >/dev/null 2>&1; then
             M=$(dirname $(find package feeds -path '*kernel/mac80211/Makefile' | head -1))
             cp -v ../patches/mac80211/*.patch "$M/patches/brcm/"
+            # AC-PHY no b43 (5 GHz do BCM53573); bool: =y
+            sed -i 's/^config-\$(call config_package,b43) += B43$/&\nconfig-$(if $(call config_package,b43),y) += B43_PHY_AC/' $M/broadcom.mk
+            grep -n 'B43_PHY_AC' $M/broadcom.mk
           fi
           # seed depois dos feeds (o feeds install reescreve o .config)
           cp ../config.seed .config
