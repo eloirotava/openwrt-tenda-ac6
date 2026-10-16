@@ -1,6 +1,6 @@
 diff -ruN a/drivers/net/wireless/broadcom/b43/phy_n.c b/drivers/net/wireless/broadcom/b43/phy_n.c
---- a/drivers/net/wireless/broadcom/b43/phy_n.c	2026-10-16 10:17:37.804195788 -0300
-+++ b/drivers/net/wireless/broadcom/b43/phy_n.c	2026-10-16 10:17:38.024197232 -0300
+--- a/drivers/net/wireless/broadcom/b43/phy_n.c	2026-10-16 12:51:58.826714416 -0300
++++ b/drivers/net/wireless/broadcom/b43/phy_n.c	2026-10-16 12:51:58.850715020 -0300
 @@ -778,6 +778,9 @@
  				pad2g_tune_pus = 0x23;
  				break;
@@ -70,8 +70,8 @@ diff -ruN a/drivers/net/wireless/broadcom/b43/phy_n.c b/drivers/net/wireless/bro
  		phy->rev >= 7 ||
  		(phy->rev >= 5 &&
 diff -ruN a/drivers/net/wireless/broadcom/b43/tables_nphy.c b/drivers/net/wireless/broadcom/b43/tables_nphy.c
---- a/drivers/net/wireless/broadcom/b43/tables_nphy.c	2026-10-16 10:17:37.836195998 -0300
-+++ b/drivers/net/wireless/broadcom/b43/tables_nphy.c	2026-10-16 10:17:38.052197417 -0300
+--- a/drivers/net/wireless/broadcom/b43/tables_nphy.c	2026-10-16 12:51:58.826714416 -0300
++++ b/drivers/net/wireless/broadcom/b43/tables_nphy.c	2026-10-16 12:51:58.846714919 -0300
 @@ -2752,6 +2752,41 @@
  };
  

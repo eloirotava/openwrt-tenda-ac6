@@ -29,7 +29,7 @@ jobs:
         uses: actions/cache/restore@v4
         with:
           path: sdk
-          key: sdk-mac80211-v1-${{ env.SDK_URL }}
+          key: sdk-mac80211-acphy-v2-${{ env.SDK_URL }}
 
       - name: Dependencias
         if: steps.sdk.outputs.cache-hit != 'true'
@@ -46,6 +46,12 @@ jobs:
           cd sdk
           ./scripts/feeds update base >/dev/null
           ./scripts/feeds install kmod-b43 >/dev/null
+          # AC-PHY (bool: =y; config_package daria "m")
+          M=$(dirname $(find feeds package -path '*kernel/mac80211/Makefile' | head -1))
+          sed -i 's/^config-\$(call config_package,b43) += B43$/&\nconfig-$(if $(call config_package,b43),y) += B43_PHY_AC/' $M/broadcom.mk
+          grep -n 'B43_PHY_AC' $M/broadcom.mk
+          # o Kconfig do b43 puro marca o AC-PHY como BROKEN
+          cp ../patches/mac80211/880-28-*.patch $M/patches/brcm/
           make defconfig >/dev/null
           # o SDK liga todos os kmods: so o b43 e dependencias
           sed -i -E '/^CONFIG_(ALL(_KMODS|_NONSHARED)?|AUTOREMOVE)=y/d; /^CONFIG_PACKAGE_kmod-.*=m$/d' .config
@@ -71,8 +77,11 @@ jobs:
           cd sdk
           BP=$(ls -d $PWD/build_dir/target-*/linux-*/mac80211-regular/backports-*)
           B=$BP/drivers/net/wireless/broadcom/b43
-          rm -rf $B && cp -a b43.orig $B
-          for p in ../patches/mac80211/*.patch; do
+          V=$(basename $BP | sed 's/backports-//')
+          curl -sL https://github.com/openwrt/backports/releases/download/backports-v$V/backports-$V.tar.zst | tar --zstd -x -C /tmp
+          rm -rf $B && cp -a /tmp/backports-$V/drivers/net/wireless/broadcom/b43 $B
+          M=$(dirname $(find feeds package -path '*kernel/mac80211/Makefile' | head -1))
+          for p in $M/patches/brcm/81*-b43*.patch ../patches/mac80211/*.patch; do
             echo "== $p"; patch -d $BP -p1 -F0 < $p
           done
           T=$(ls -d $PWD/staging_dir/toolchain-*)
@@ -86,6 +95,7 @@ jobs:
             EXTRA_CFLAGS="-I$BP/include" KLIB_BUILD="$LX" MODPROBE=true \
             KLIB=/lib/modules/$KR KBUILD_LDFLAGS_MODULE_PREREQ= \
             modules 2>&1 | tee ../build.log | tail -30
+          grep -E 'CPTCFG_B43_PHY_(AC|N)=' $BP/.config
           mkdir -p ../out && cp $B/b43.ko ../out/
           ls -la ../out
 

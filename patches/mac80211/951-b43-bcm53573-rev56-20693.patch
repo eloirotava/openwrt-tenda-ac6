@@ -1,0 +1,179 @@
+diff -ruN a/drivers/net/wireless/broadcom/b43/main.c b/drivers/net/wireless/broadcom/b43/main.c
+--- a/drivers/net/wireless/broadcom/b43/main.c	2026-10-16 12:51:58.890716026 -0300
++++ b/drivers/net/wireless/broadcom/b43/main.c	2026-10-16 12:51:58.898716226 -0300
+@@ -130,6 +130,7 @@
+ 	BCMA_CORE(BCMA_MANUF_BCM, BCMA_CORE_80211, 0x1E, BCMA_ANY_CLASS),
+ 	BCMA_CORE(BCMA_MANUF_BCM, BCMA_CORE_80211, 0x28, BCMA_ANY_CLASS),
+ 	BCMA_CORE(BCMA_MANUF_BCM, BCMA_CORE_80211, 0x2A, BCMA_ANY_CLASS),
++	BCMA_CORE(BCMA_MANUF_BCM, BCMA_CORE_80211, 0x38, BCMA_ANY_CLASS),
+ 	{},
+ };
+ MODULE_DEVICE_TABLE(bcma, b43_bcma_tbl);
+@@ -3103,6 +3104,10 @@
+ 	/* Get microcode */
+ 	filename = NULL;
+ 	switch (rev) {
++	case 56:
++		if (phy->type == B43_PHYTYPE_AC)
++			filename = "ucode56";
++		break;
+ 	case 42:
+ 		if (phy->type == B43_PHYTYPE_AC)
+ 			filename = "ucode42";
+@@ -3234,7 +3239,9 @@
+ 			filename = "lcn400initvals33";
+ 		break;
+ 	case B43_PHYTYPE_AC:
+-		if (rev == 42)
++		if (rev == 56)
++			filename = "ac24initvals56";
++		else if (rev == 42)
+ 			filename = "ac1initvals42";
+ 		else if (rev == 40)
+ 			filename = "ac0initvals40";
+@@ -3294,7 +3301,9 @@
+ 			filename = "lcn400bsinitvals33";
+ 		break;
+ 	case B43_PHYTYPE_AC:
+-		if (rev == 42)
++		if (rev == 56)
++			filename = "ac24bsinitvals56";
++		else if (rev == 42)
+ 			filename = "ac1bsinitvals42";
+ 		else if (rev == 40)
+ 			filename = "ac0bsinitvals40";
+@@ -5948,7 +5957,7 @@
+ #endif
+ #ifdef CPTCFG_B43_PHY_AC
+ 	case B43_PHYTYPE_AC:
+-		if (phy_rev > 1)
++		if (phy_rev > 1 && !(core_rev == 56 && phy_rev == 24))
+ 			unsupported = 1;
+ 		break;
+ #endif
+@@ -5965,8 +5974,11 @@
+ 		analog_type, phy_type, b43_phy_name(dev, phy_type), phy_rev);
+ 
+ 	/* Get RADIO versioning */
+-	if (core_rev == 40 || core_rev == 42) {
++	if (core_rev == 40 || core_rev == 42 || core_rev == 56) {
+ 		/*
++		 * Core rev 56: wl's phy_ac_radio_query_idcode (0xc509c in the
++		 * AC6 wl.ko) reads the same two words, id 0x3eb = 20693.
++		 *
+ 		 * The RADIO24 window reaches the radio, which needs the core's
+ 		 * HT clock. On the R6400 BCM4360 bcma logs "HT force timeout"
+ 		 * and "PLL enable timeout" at boot, and reading the radio then
+@@ -6060,7 +6072,7 @@
+ 			unsupported = 1;
+ 		break;
+ 	case B43_PHYTYPE_AC:
+-		if (radio_id != 0x2069)
++		if (radio_id != 0x2069 && radio_id != 0x3eb)
+ 			unsupported = 1;
+ 		break;
+ 	default:
+@@ -7601,12 +7613,28 @@
+ }
+ 
+ #ifdef CPTCFG_B43_BCMA
++/*
++ * BCM53573 (Tenda AC6): d11 core rev 56, AC-PHY rev 24, radio 20693 (id
++ * 0x3eb) rev 23. Port in progress: the core is only touched with ac56=1,
++ * so a hang never turns into a boot loop. Unit 1 is the second MAC of the
++ * same 2x2 PHY and is never attached on its own.
++ */
++static int modparam_ac56;
++module_param_named(ac56, modparam_ac56, int, 0444);
++MODULE_PARM_DESC(ac56, "BCM53573 d11 rev 56 (5 GHz): attach (port in progress)");
++
+ static int b43_bcma_probe(struct bcma_device *core)
+ {
+ 	struct b43_bus_dev *dev;
+ 	struct b43_wl *wl;
+ 	int err;
+ 
++	if (core->id.rev == 0x38) {
++		if (!modparam_ac56 || core->core_unit != 0)
++			return -ENODEV;
++		pr_info("b43: BCM53573 d11 rev 56 unit 0 (ac56=1)\n");
++	}
++
+ 	if (!modparam_allhwsupport &&
+ 	    (core->id.rev == 0x17 || core->id.rev == 0x18)) {
+ 		pr_err("Support for cores revisions 0x17 and 0x18 disabled by module param allhwsupport=0. Try b43.allhwsupport=1\n");
+diff -ruN a/drivers/net/wireless/broadcom/b43/Makefile b/drivers/net/wireless/broadcom/b43/Makefile
+--- a/drivers/net/wireless/broadcom/b43/Makefile	2026-10-16 12:51:58.890716026 -0300
++++ b/drivers/net/wireless/broadcom/b43/Makefile	2026-10-16 12:51:58.902716327 -0300
+@@ -15,6 +15,7 @@
+ b43-$(CPTCFG_B43_PHY_HT)	+= radio_2059.o
+ b43-$(CPTCFG_B43_PHY_LCN)	+= phy_lcn.o tables_phy_lcn.o
+ b43-$(CPTCFG_B43_PHY_AC)	+= phy_ac.o
++b43-$(CPTCFG_B43_PHY_AC)	+= phy_ac_20693.o
+ b43-y				+= sysfs.o
+ b43-y				+= xmit.o
+ b43-y				+= dma.o
+diff -ruN a/drivers/net/wireless/broadcom/b43/phy_ac_20693.c b/drivers/net/wireless/broadcom/b43/phy_ac_20693.c
+--- a/drivers/net/wireless/broadcom/b43/phy_ac_20693.c	1969-12-31 21:00:00.000000000 -0300
++++ b/drivers/net/wireless/broadcom/b43/phy_ac_20693.c	2026-10-16 12:51:58.902716327 -0300
+@@ -0,0 +1,25 @@
++// SPDX-License-Identifier: GPL-2.0-or-later
++/*
++ * Broadcom B43 wireless driver
++ * AC-PHY rev 24 + radio 20693 rev 23 (BCM53573 / BCM47189, Tenda AC6)
++ *
++ * Marco 1: o core anexa, o ucode 56 carrega e roda; o PHY e o radio ainda
++ * nao sao programados (sem RX/TX).  A inicializacao vem nos proximos passos,
++ * a partir da sequencia do wl (wlc_phy_init_acphy, ramos 53573/ROUTER_4349).
++ */
++
++#include "b43.h"
++#include "phy_ac.h"
++
++int b43_ac20693_init(struct b43_wldev *dev)
++{
++	b43info(dev->wl, "20693: AC-PHY rev %u radio rev %u: init vazio (marco 1)\n",
++		dev->phy.rev, dev->phy.radio_rev);
++	return 0;
++}
++
++int b43_ac20693_switch_channel(struct b43_wldev *dev, unsigned int channel)
++{
++	b43info(dev->wl, "20693: canal %u (ainda nao programado)\n", channel);
++	return 0;
++}
+diff -ruN a/drivers/net/wireless/broadcom/b43/phy_ac.c b/drivers/net/wireless/broadcom/b43/phy_ac.c
+--- a/drivers/net/wireless/broadcom/b43/phy_ac.c	2026-10-16 12:51:58.890716026 -0300
++++ b/drivers/net/wireless/broadcom/b43/phy_ac.c	2026-10-16 12:51:58.902716327 -0300
+@@ -1576,6 +1576,9 @@
+ 		return 0;
+ 	}
+ 
++	if (dev->phy.radio_ver == B43_RADIO_ID_20693)
++		return b43_ac20693_init(dev);
++
+ 	if (dev->phy.radio_ver != B43_ACPHY_RADIO_ID) {
+ 		b43err(dev->wl, "radio id 0x%x, this port is 0x%x and 0x%x only\n",
+ 		       dev->phy.radio_ver, B43_RADIO_ID_2069,
+@@ -9712,6 +9715,8 @@
+ 	u16 chanspec, saved19e, bw;
+ 	int err;
+ 
++	if (dev->phy.radio_ver == B43_RADIO_ID_20693)
++		return b43_ac20693_switch_channel(dev, new_channel);
+ 	if (dev->phy.radio_ver != B43_RADIO_ID_2069) {
+ 		b43err(dev->wl, "AC-PHY: switch_channel(%u) is ported for radio 0x2069 only\n",
+ 		       new_channel);
+diff -ruN a/drivers/net/wireless/broadcom/b43/phy_ac.h b/drivers/net/wireless/broadcom/b43/phy_ac.h
+--- a/drivers/net/wireless/broadcom/b43/phy_ac.h	2026-10-16 12:51:58.890716026 -0300
++++ b/drivers/net/wireless/broadcom/b43/phy_ac.h	2026-10-16 12:51:58.898716226 -0300
+@@ -290,4 +290,9 @@
+ /* main.c: the MAC-side steps, AC-PHY devices only (the 2.4 GHz core has no phy.ac); in phy_ac.c */
+ void b43_ac_inittime(struct b43_wldev *dev, const char *step, u32 arg);
+ 
++/* BCM53573 (Tenda AC6): radio 20693 on AC-PHY rev 24, in phy_ac_20693.c */
++#define B43_RADIO_ID_20693		0x3eb
++int b43_ac20693_init(struct b43_wldev *dev);
++int b43_ac20693_switch_channel(struct b43_wldev *dev, unsigned int channel);
++
+ #endif /* LINUX_B43_PHY_AC_H_ */
