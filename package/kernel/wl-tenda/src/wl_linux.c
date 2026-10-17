@@ -812,6 +812,14 @@ static struct wl_info *wl_attach_hw(struct device *hwdev, void *oslpdev,
 	}
 	wl->pub = wlc_pub(wl->wlc);
 
+	/*
+	 * PKTC (cadeias de pacotes no RX) da panic no nucleo com a imitacao
+	 * do sk_buff (wlc_rxframe_chainable, wlc_amsdu_pktc_deagg_hw); sem
+	 * PKTC o RX de A-MSDU emperra sob carga.  Os dois desligados.
+	 */
+	wlc_iovar_setint(wl->wlc, "pktc", 0);
+	wlc_iovar_setint(wl->wlc, "amsdu", 0);
+
 	wlif = wl_alloc_if(wl, wlc_wlcif_get_by_index(wl->wlc, 0), 0, "wl%d");
 	if (!wlif)
 		goto err_free;
