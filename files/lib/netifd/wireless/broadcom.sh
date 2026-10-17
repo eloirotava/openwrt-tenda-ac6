@@ -78,6 +78,9 @@ auth_restart() {
 		(cd /tmp && LD_LIBRARY_PATH=$TENDA $TENDA/eapd >/dev/null 2>&1 &)
 		sleep 1
 		(cd /tmp && LD_LIBRARY_PATH=$TENDA $TENDA/nas >/dev/null 2>&1 &)
+		# o nas se desacopla: so solta o lock quando ele ja existe, senao o
+		# auth_stop do outro radio nao o ve e ficam dois nas no 4-way
+		sleep 2
 	fi
 	lock -u $NVDIR.lock
 }
@@ -159,6 +162,10 @@ drv_broadcom_setup() {
 		$W wsec 0; $W wpa_auth 0; $W eap 0 ;;
 	*)	lock -u $NVDIR.cfg; wireless_setup_vif_failed UNSUPPORTED_ENCRYPTION; return ;;
 	esac
+	$W up
+	# o 5 GHz (d11 do SoC) as vezes sobe surdo (beacon sai, RX = 0) no 1o up
+	# depois do boot; um down/up destrava
+	$W down
 	$W up
 	$W ssid "$ssid"
 	lock -u $NVDIR.cfg

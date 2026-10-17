@@ -1,0 +1,4 @@
+#!/bin/sh
+# o init do wl vem por files/ e nao fica habilitado sozinho
+/etc/init.d/wl-tenda enable
+exit 0
