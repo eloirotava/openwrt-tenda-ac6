@@ -1,0 +1,69 @@
+name: wl-tenda
+
+# Casca do wl de fabrica (9.10.178.27) para o kernel 6.12 da imagem, sem
+# patch no kernel (package/kernel/wl-tenda).  Compila so o modulo, contra a
+# arvore do kernel que vem no SDK da release da imagem.  O wl.ko de fabrica
+# (binario Broadcom/Tenda) nao fica no git: vem da release privada stock-wl.
+
+on:
+  push:
+    branches: [casca-wl]
+    paths:
+      - 'package/kernel/wl-tenda/**'
+      - 'scripts/prep-core.sh'
+      - 'scripts/fetch-brcm.sh'
+      - '.github/workflows/wl-tenda.yml'
+  workflow_dispatch:
+
+jobs:
+  wl:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Release com o SDK da imagem
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: echo "TAG=$(gh release list -R ${{ github.repository }} -L 20 --json tagName --jq '[.[]|select(.tagName|startswith("tenda-ac6-"))][0].tagName')" >> $GITHUB_ENV
+
+      - name: SDK, arvore Broadcom e wl.ko de fabrica
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          sudo apt-get install -y zstd >/dev/null
+          gh release download "$TAG" -R ${{ github.repository }} -p 'openwrt-sdk-*' -O sdk.tar.zst
+          mkdir sdk && tar -I zstd -xf sdk.tar.zst -C sdk --strip-components=1
+          rm sdk.tar.zst
+          S=package/kernel/wl-tenda/src
+          ./scripts/fetch-brcm.sh $S/brcm
+          gh release download stock-wl -R ${{ github.repository }} -p wl.ko -O stock-wl.ko
+          # wl.ko do rootfs do firmware de fabrica do Tenda AC6 (9.10.178.27)
+          echo "807907f25bae036f16e284b501793df634a74fc59d524abcc3de55117212baae  stock-wl.ko" | sha256sum -c -
+
+      - name: Nucleo e modulo
+        run: |
+          set -o pipefail
+          S=$PWD/package/kernel/wl-tenda/src
+          T=$(ls -d $PWD/sdk/staging_dir/toolchain-*)
+          export PATH=$T/bin:$PATH STAGING_DIR=$PWD/sdk/staging_dir
+          mkdir -p $S/core
+          CROSS_COMPILE=arm-openwrt-linux-muslgnueabi- ./scripts/prep-core.sh stock-wl.ko $S/core/wl_core.o
+          LX=$(ls -d $PWD/sdk/build_dir/target-*/linux-*/linux-6.*)
+          make -C "$LX" ARCH=arm CROSS_COMPILE=arm-openwrt-linux-muslgnueabi- \
+            M=$S -j$(nproc) modules 2>&1 | tee build.log | tail -30
+          mkdir -p out && cp $S/wl.ko out/
+          arm-openwrt-linux-muslgnueabi-objcopy --only-keep-debug out/wl.ko out/wl.ko.debug
+          arm-openwrt-linux-muslgnueabi-strip --strip-debug out/wl.ko
+          modinfo out/wl.ko | grep -E 'vermagic|description'
+          echo "commit ${{ github.sha }}" > out/BUILD
+          ls -la out
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: wl-tenda
+          path: |
+            build.log
+            out/
+          if-no-files-found: warn

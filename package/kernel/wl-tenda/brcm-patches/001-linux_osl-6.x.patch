@@ -1,0 +1,16 @@
+linux_osl.c no 6.x: kernel_read() com a ordem de argumentos do 4.14+.
+
+--- a/shared/linux_osl.c	2026-10-16 23:26:26.284890863 -0300
++++ b/shared/linux_osl.c	2026-10-16 23:26:35.805134914 -0300
+@@ -2194,9 +2194,8 @@
+ 	if (!image)
+ 		return 0;
+ 
+-	rdlen = kernel_read(fp, fp->f_pos, buf, len);
+-	if (rdlen > 0)
+-		fp->f_pos += rdlen;
++	/* 4.14+: kernel_read(file, buf, count, &pos) atualiza a posicao */
++	rdlen = kernel_read(fp, buf, len, &fp->f_pos);
+ 
+ 	return rdlen;
+ }

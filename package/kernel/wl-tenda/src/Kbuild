@@ -1,0 +1,56 @@
+# wl (Broadcom 9.10.178.27, Tenda AC6 / BCM53573) para Linux 6.12 / ARM32
+#
+# brcm/ = shared/ + include/ do GPL da Asus RT-AC1200G+ (scripts/fetch-brcm.sh)
+# core/wl_core.o = wl.ko de fabrica preparado (scripts/prep-core.sh)
+
+obj-m := wl.o
+
+BRCM := brcm
+
+wl-y := wl_linux.o shim.o oldstubs.o osl_nvram.o wl_pkt.o core/wl_core.o
+
+# bcmsrom.c e bcmotp.c ja vem dentro do wl.ko de fabrica
+wl-y += $(BRCM)/shared/linux_osl.o \
+	$(BRCM)/shared/siutils.o \
+	$(BRCM)/shared/aiutils.o \
+	$(BRCM)/shared/sbutils.o \
+	$(BRCM)/shared/hndpmu.o \
+	$(BRCM)/shared/hnddma.o \
+	$(BRCM)/shared/hnd_pktq.o \
+	$(BRCM)/shared/bcmutils.o \
+	$(BRCM)/shared/nicpci.o \
+	$(BRCM)/shared/pcie_core.o
+
+# mesmas flags com que o nucleo foi compilado (wlconfig_lx_router_apsta
+# do GPL da Asus + Makefile do kernel 2.6.36 Broadcom): structs e macros
+# inline tem que bater com o binario
+WLFLAGS := $(shell cat $(src)/wlflags.txt)
+# PKTC: so macros (pktc_cb).  Sem HNDCTF/CTFPOOL: o pool de skb e o CTF
+# eram usados so pelo wl_linux antigo; o nucleo chama osl_pkt* como funcao
+WLFLAGS += -DPKTC
+WLFLAGS += -DBCMDRIVER -Dlinux -DDMA
+
+ccflags-y := $(WLFLAGS) \
+	-include $(src)/osl_compat.h \
+	-I$(src) \
+	-I$(src)/compat \
+	-I$(src)/$(BRCM)/include \
+	-I$(src)/$(BRCM)/common/include \
+	-I$(src)/$(BRCM)/shared \
+	-I$(src)/$(BRCM)/shared/bcmwifi/include
+
+# codigo Broadcom antigo: silencia os avisos, mas tipos de ponteiro e
+# int<->ponteiro errados sao bugs reais no 6.x (refcount_t, kernel_read...)
+BRCM_OBJS := $(filter $(BRCM)/%,$(wl-y))
+$(foreach o,$(BRCM_OBJS),$(eval CFLAGS_$(o) += -w))
+# "uint8 data[1]" como array flexivel: o FORTIFY do 6.x acusa memcpy alem
+# do campo.  So nesses objetos.
+$(foreach o,$(BRCM_OBJS),$(eval CFLAGS_$(o) += -D__NO_FORTIFY))
+ccflags-y += -Werror=incompatible-pointer-types -Werror=int-conversion
+ccflags-y += -Wno-empty-body
+
+# o shim e quem implementa o redirecionamento de dma_sync_* (osl_compat.h)
+CFLAGS_shim.o += -DWL_SHIM_NO_DMA_REDIRECT
+
+# fronteira com o sk_buff real: sem o #define sk_buff -> wl_pkt (wl_pkt.h)
+CFLAGS_wl_pkt.o += -DWL_PKT_NATIVE
