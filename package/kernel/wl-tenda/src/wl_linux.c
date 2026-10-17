@@ -748,11 +748,12 @@ static bool wl_devmatch(u16 vendor, u16 device)
 
 /*
  * parte comum aos dois barramentos: o radio 2.4 e PCIe (PCI_BUS), o 5 GHz
- * e o core d11 do SoC (SI_BUS).  osldev e quem faz DMA (osl_attach)
+ * e o core d11 do SoC (SI_BUS).  oslpdev vai para o osl_attach: o pci_dev
+ * no PCI_BUS (config space), o device de DMA no SI_BUS; dmadev faz DMA
  */
-static struct wl_info *wl_attach_hw(struct device *hwdev, struct device *osldev,
-	u16 vendor, u16 device, uint bustype, void *btparam, void __iomem *regs,
-	int irq, int *retp)
+static struct wl_info *wl_attach_hw(struct device *hwdev, void *oslpdev,
+	struct device *dmadev, u16 vendor, u16 device, uint bustype,
+	void *btparam, void __iomem *regs, int irq, int *retp)
 {
 	struct wl_info *wl;
 	struct wl_if *wlif;
@@ -777,7 +778,7 @@ static struct wl_info *wl_attach_hw(struct device *hwdev, struct device *osldev,
 	tasklet_setup(&wl->dpc_tasklet, wl_dpc);
 
 	ret = -ENOMEM;
-	wl->osh = osl_attach(osldev, bustype, TRUE, NULL);
+	wl->osh = osl_attach(oslpdev, bustype, TRUE, NULL);
 	if (!wl->osh)
 		goto err_free;
 
@@ -834,7 +835,7 @@ static struct wl_info *wl_attach_hw(struct device *hwdev, struct device *osldev,
 	wlif->registered = true;
 
 	if (!wl_dma_dev)
-		wl_dma_dev = osldev;
+		wl_dma_dev = dmadev;
 	wl_units++;
 
 	netdev_info(wl->dev, "Broadcom BCM%04x 802.11 Wireless Controller %s\n",
@@ -879,8 +880,8 @@ static int wl_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	if (!regs)
 		goto err_disable;
 
-	wl = wl_attach_hw(&pdev->dev, &pdev->dev, pdev->vendor, pdev->device,
-		PCI_BUS, pdev, regs, pdev->irq, &ret);
+	wl = wl_attach_hw(&pdev->dev, pdev, &pdev->dev, pdev->vendor,
+		pdev->device, PCI_BUS, pdev, regs, pdev->irq, &ret);
 	if (!wl)
 		goto err_disable;	/* wl_free ja soltou regs */
 
@@ -949,8 +950,9 @@ static int wl_bcma_probe(struct bcma_device *core)
 	dev_info(&core->dev, "wl%u: core d11 rev %u, irq %u\n", wl_units,
 		core->id.rev, core->irq);
 
-	wl = wl_attach_hw(&core->dev, core->dma_dev, PCI_VENDOR_ID_BROADCOM,
-		BCM53573_D11AC5G_ID, SI_BUS, NULL, core->io_addr, core->irq, &ret);
+	wl = wl_attach_hw(&core->dev, core->dma_dev, core->dma_dev,
+		PCI_VENDOR_ID_BROADCOM, BCM53573_D11AC5G_ID, SI_BUS, NULL,
+		core->io_addr, core->irq, &ret);
 	if (!wl)
 		return ret;
 
