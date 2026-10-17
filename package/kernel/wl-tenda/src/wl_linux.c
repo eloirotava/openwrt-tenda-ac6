@@ -731,6 +731,18 @@ static void wl_free(struct wl_info *wl)
 	kfree(wl);
 }
 
+/*
+ * filtro do wl_pci_probe original do 9.10 (nao usa wlc_chipmatch): o
+ * BCM43217 do Tenda aparece como 14e4:a8db, id de chip e nao 0x43a9
+ */
+static bool wl_devmatch(u16 vendor, u16 device)
+{
+	if (vendor != PCI_VENDOR_ID_BROADCOM)
+		return false;
+	return (device & 0xff00) == 0x4300 || (device & 0xff00) == 0x4700 ||
+		device == 0x0576 || (device >= 0xa7f8 && device < 0xa7f8 + 1000);
+}
+
 static int wl_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 {
 	struct wl_info *wl;
@@ -739,7 +751,7 @@ static int wl_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	u32 val;
 	int ret;
 
-	if (!wlc_chipmatch(pdev->vendor, pdev->device))
+	if (!wl_devmatch(pdev->vendor, pdev->device))
 		return -ENODEV;
 
 	ret = pci_enable_device(pdev);
