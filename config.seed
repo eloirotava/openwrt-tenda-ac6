@@ -16,22 +16,19 @@ CONFIG_PACKAGE_rpcd-mod-iwinfo=y
 # LuCI enxuto (8 MB de flash): luci-light, sem o gerenciador de pacotes
 CONFIG_PACKAGE_luci-light=y
 # CONFIG_PACKAGE_luci is not set
-# espaco para o wl (~1,1 MB) e o userland de fabrica: o AC6 e AP na LAN,
-# sem PPPoE nem servidor DHCPv6/RA
+# 8 MB de flash para o wl (~1,1 MB) + userland de fabrica: o AC6 continua
+# roteador completo (dnsmasq, odhcpd, firewall, offload), sem PPPoE (WAN por
+# DHCP/IP fixo) e sem ferramentas de imagem de outros modelos
 # CONFIG_PACKAGE_ppp is not set
 # CONFIG_PACKAGE_ppp-mod-pppoe is not set
 # CONFIG_PACKAGE_kmod-ppp is not set
 # CONFIG_PACKAGE_kmod-pppoe is not set
 # CONFIG_PACKAGE_kmod-pppox is not set
-# CONFIG_PACKAGE_odhcpd-ipv6only is not set
-# 8 MB: o AC6 e AP na LAN de casa (DHCP e DNS sao do roteador principal)
-# CONFIG_PACKAGE_dnsmasq is not set
-# CONFIG_PACKAGE_odhcp6c is not set
-# CONFIG_PACKAGE_kmod-nft-offload is not set
+# CONFIG_PACKAGE_luci-proto-ppp is not set
 # CONFIG_PACKAGE_osafeloader is not set
 # CONFIG_PACKAGE_oseama is not set
-# CONFIG_PACKAGE_luci-proto-ipv6 is not set
-# CONFIG_PACKAGE_luci-proto-ppp is not set
+# squashfs em blocos de 1 MB: o xz comprime melhor (o padrao e 256 KB)
+CONFIG_TARGET_SQUASHFS_BLOCK_SIZE=1024
 # serial sempre, para depurar
 CONFIG_KERNEL_PRINTK=y
 CONFIG_KERNEL_EARLY_PRINTK=y
