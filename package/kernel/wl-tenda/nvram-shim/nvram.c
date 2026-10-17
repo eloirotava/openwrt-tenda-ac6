@@ -10,11 +10,15 @@
 #include <stddef.h>
 
 #define NVRAM_FILE	"/tmp/nvram.txt"
+/* se existir, cada nvram_get vai para NVRAM_LOG ("nome=valor" ou "nome?") */
+#define NVRAM_DEBUG	"/tmp/nvram.debug"
+#define NVRAM_LOG	"/tmp/nvram.log"
 #define NVRAM_MAX	32768
 
 extern int open(const char *path, int flags, ...);
 extern long read(int fd, void *buf, unsigned long n);
 extern int close(int fd);
+extern long write(int fd, const void *buf, unsigned long n);
 extern void *malloc(unsigned long n);
 extern void free(void *p);
 extern int strcmp(const char *a, const char *b);
@@ -29,6 +33,21 @@ struct nv {
 
 static struct nv *nv_list;
 static int nv_loaded;
+static int nv_logfd = -1;
+
+static void nv_log(const char *name, const char *value)
+{
+	if (nv_logfd < 0)
+		return;
+	write(nv_logfd, name, strlen(name));
+	if (value) {
+		write(nv_logfd, "=", 1);
+		write(nv_logfd, value, strlen(value));
+	} else {
+		write(nv_logfd, "?", 1);
+	}
+	write(nv_logfd, "\n", 1);
+}
 
 static char *nv_dup(const char *s, unsigned long n)
 {
@@ -87,6 +106,12 @@ static void nv_load(void)
 	int fd;
 
 	nv_loaded = 1;
+	fd = open(NVRAM_DEBUG, 0);
+	if (fd >= 0) {
+		close(fd);
+		/* O_WRONLY | O_CREAT | O_APPEND (ARM) */
+		nv_logfd = open(NVRAM_LOG, 01 | 0100 | 02000, 0644);
+	}
 	fd = open(NVRAM_FILE, 0);
 	if (fd < 0)
 		return;
@@ -124,6 +149,8 @@ char *nvram_get(const char *name)
 	if (!nv_loaded)
 		nv_load();
 	e = name ? nv_find(name) : NULL;
+	if (name)
+		nv_log(name, e ? e->value : NULL);
 	return e ? e->value : NULL;
 }
 
