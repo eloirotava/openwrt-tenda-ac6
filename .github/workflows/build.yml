@@ -68,12 +68,16 @@ jobs:
           CROSS_COMPILE=arm-linux-gnueabi- ./scripts/prep-core.sh stock-wl.ko $P/src/core/wl_core.o
           mkdir -p src/package/kernel/wl-tenda
           cp -r $P/Makefile $P/src src/package/kernel/wl-tenda/
+          # /usr/sbin/wl enxuto (package/wlctl) no lugar do wl de fabrica
+          cp -r package/wlctl src/package/utils/
 
           # eapd, nas, wl e libs uClibc de fabrica + libnvram.so de arquivo texto
           # (/tmp/nvram.txt); a libc.so.0 do stub e so para o NEEDED
           U=src/files/usr/lib/tenda
           mkdir -p $U
           tar -xzf stock-userland.tgz -C $U
+          # o wl de fabrica (750 KB) nao cabe: o handler usa o wlctl
+          rm $U/wl
           # clang + ld do binutils ARM (o gcc-arm-linux-gnueabi do Ubuntu briga
           # com o gcc-multilib); o shim so usa <stddef.h>
           CL="clang --target=arm-linux-gnueabi -march=armv7-a -mfloat-abi=soft -fPIC -O2 -Wall"
@@ -84,7 +88,7 @@ jobs:
           arm-linux-gnueabi-ld -shared -soname libnvram.so -o $U/libnvram.so nvram.o \
             --no-as-needed ./libc.so.0
           arm-linux-gnueabi-readelf -d $U/libnvram.so | grep -E 'NEEDED|SONAME'
-          chmod 755 $U/eapd $U/nas $U/wl src/files/usr/sbin/wl src/files/etc/init.d/wl-tenda \
+          chmod 755 $U/eapd $U/nas src/files/etc/init.d/wl-tenda \
             src/files/lib/netifd/wireless/broadcom.sh
           ls -la $U src/files/lib/ld-uClibc.so.0
           # perfil logo depois do tenda_ac9
@@ -163,7 +167,7 @@ jobs:
           make defconfig
           grep -q '^CONFIG_TARGET_bcm53xx_generic_DEVICE_tenda_ac6-v1=y' .config || { echo "falta o perfil"; exit 1; }
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config || { echo "falta initramfs"; exit 1; }
-          for p in kmod-wl-tenda wifi-scripts libiwinfo rpcd rpcd-mod-iwinfo luci-base luci-light; do
+          for p in kmod-wl-tenda wlctl wifi-scripts libiwinfo rpcd rpcd-mod-iwinfo luci-base luci-light; do
             grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "falta $p"; exit 1; }
           done
           ! grep -q '^CONFIG_PACKAGE_kmod-b43=y' .config || { echo "b43 ainda na imagem"; exit 1; }

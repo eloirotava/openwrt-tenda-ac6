@@ -7,6 +7,8 @@ CONFIG_TARGET_INITRAMFS_COMPRESSION_LZMA=y
 # wifi: wl de fabrica numa casca (package/kernel/wl-tenda) nos dois radios;
 # WPA2 pelo eapd + nas de fabrica (files/usr/lib/tenda, do build.yml)
 CONFIG_PACKAGE_kmod-wl-tenda=y
+# /usr/sbin/wl enxuto para o handler (o wl de fabrica nao cabe)
+CONFIG_PACKAGE_wlctl=y
 CONFIG_PACKAGE_wifi-scripts=y
 CONFIG_PACKAGE_libiwinfo=y
 CONFIG_PACKAGE_rpcd-mod-iwinfo=y

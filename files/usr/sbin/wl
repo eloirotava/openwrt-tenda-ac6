@@ -1,3 +1,0 @@
-#!/bin/sh
-# utilitario wl de fabrica (uClibc) com as libs dele
-LD_LIBRARY_PATH=/usr/lib/tenda exec /usr/lib/tenda/wl "$@"
