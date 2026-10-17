@@ -1,0 +1,17 @@
+From: Developer <dev@localhost>
+Subject: [PATCH] ARM: dts: BCM53573: Tenda AC6 v1: PCIe endpoint reset GPIO
+
+GPIO 15 ("wombo_reset" in the vendor nvram) holds the BCM43217 in
+reset while low.
+
+--- a/arch/arm/boot/dts/broadcom/bcm47189-tenda-ac6-v1.dts	2026-10-17 16:09:30.072797416 -0300
++++ b/arch/arm/boot/dts/broadcom/bcm47189-tenda-ac6-v1.dts	2026-10-17 16:09:30.216801280 -0300
+@@ -51,6 +51,8 @@
+ };
+ 
+ &pcie0 {
++	/* BCM43217 fica em reset com o GPIO 15 baixo ("wombo_reset" na nvram) */
++	reset-gpios = <&chipcommon 15 GPIO_ACTIVE_LOW>;
+ 	ranges = <0x00000000 0 0 0 0 0x00100000>;
+ 	#address-cells = <3>;
+ 	#size-cells = <2>;

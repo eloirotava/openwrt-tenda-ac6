@@ -1,0 +1,48 @@
+From: Developer <dev@localhost>
+Subject: [PATCH] PCI: iproc-bcma: optional endpoint reset GPIO
+
+On the Tenda AC6 v1 (BCM53573) the on-board BCM43217 is held in reset
+by GPIO 15 ("wombo_reset" in the vendor nvram) until it is driven high;
+the pin is left as an input at boot, so the link only came up when it
+happened to float high.  The vendor kernel pulses it low for 50 ms and
+then high before the link check.  Take an optional "reset-gpios" from
+the PCIe node and do the same, deferring the probe until the GPIO
+controller is registered.
+
+--- a/drivers/pci/controller/pcie-iproc-bcma.c	2026-10-17 16:09:17.736466274 -0300
++++ b/drivers/pci/controller/pcie-iproc-bcma.c	2026-10-17 16:09:18.224479376 -0300
+@@ -10,6 +10,8 @@
+ #include <linux/slab.h>
+ #include <linux/phy/phy.h>
+ #include <linux/bcma/bcma.h>
++#include <linux/delay.h>
++#include <linux/gpio/consumer.h>
+ #include <linux/ioport.h>
+ 
+ #include "pcie-iproc.h"
+@@ -36,8 +38,25 @@
+ 	struct device *dev = &bdev->dev;
+ 	struct iproc_pcie *pcie;
+ 	struct pci_host_bridge *bridge;
++	struct gpio_desc *reset;
+ 	int ret;
+ 
++	/*
++	 * Optional reset of the endpoint (BCM53573 boards: the "wombo_reset"
++	 * GPIO of the vendor nvram holds the BCM43217 in reset while low).
++	 * The vendor driver drives it low for 50 ms and then high before
++	 * touching the link.  The GPIO controller registers after this
++	 * driver probes, so defer until it is there.
++	 */
++	reset = devm_gpiod_get_optional(dev, "reset", GPIOD_OUT_HIGH);
++	if (IS_ERR(reset))
++		return dev_err_probe(dev, PTR_ERR(reset), "reset gpio\n");
++	if (reset) {
++		msleep(50);
++		gpiod_set_value_cansleep(reset, 0);
++		msleep(50);
++	}
++
+ 	bridge = devm_pci_alloc_host_bridge(dev, sizeof(*pcie));
+ 	if (!bridge)
+ 		return -ENOMEM;
