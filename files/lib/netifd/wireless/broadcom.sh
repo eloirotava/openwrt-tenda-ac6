@@ -39,10 +39,11 @@ drv_broadcom_cleanup() {
 # podem ignorar SIGTERM (no R7000 o nas antigo e o novo disputavam o 4-way):
 # mata pelo caminho do binario, espera ate 2 s e manda KILL
 auth_stop() {
-	local pids p n=0
+	local pids p n=0 dir
+	dir=$(readlink -f $TENDA)		# o exe aponta para o caminho real
 	for p in /proc/[0-9]*; do
 		case "$(readlink $p/exe 2>/dev/null)" in
-		$TENDA/eapd|$TENDA/nas) pids="$pids ${p#/proc/}" ;;
+		$dir/eapd|$dir/nas) pids="$pids ${p#/proc/}" ;;
 		esac
 	done
 	[ -n "$pids" ] || return 0
@@ -79,6 +80,16 @@ auth_restart() {
 		(cd /tmp && LD_LIBRARY_PATH=$TENDA $TENDA/nas >/dev/null 2>&1 &)
 	fi
 	lock -u $NVDIR.lock
+}
+
+port_fix() {
+	local p=/sys/class/net/$1/brport n=0
+	while [ $n -lt 15 ] && [ ! -d $p ]; do
+		sleep 1; n=$((n + 1))
+	done
+	[ -d $p ] || return 0
+	echo 0 > $p/hairpin_mode
+	echo 0 > $p/multicast_to_unicast
 }
 
 # canal + htmode do UCI -> chanspec do wl
@@ -122,6 +133,10 @@ drv_broadcom_setup() {
 
 	mkdir -p $NVDIR
 	nv=$NVDIR/$ifname.nv
+	# o netifd configura os radios em paralelo; ioctls simultaneos nas duas
+	# instancias do wl (nucleo com estado compartilhado) travavam o SoC
+	# (reset pelo watchdog, sem oops): um radio por vez
+	lock $NVDIR.cfg
 	$W down
 	# pktc e amsdu ja saem desligados do attach (panic/RX emperrado na casca)
 	$W ap 1
@@ -138,14 +153,15 @@ drv_broadcom_setup() {
 	$W closed "${hidden:-0}"
 	case "$encryption" in
 	psk2*)
-		[ ${#key} -ge 8 ] || { wireless_setup_vif_failed INVALID_WPA_PSK; return; }
+		[ ${#key} -ge 8 ] || { lock -u $NVDIR.cfg; wireless_setup_vif_failed INVALID_WPA_PSK; return; }
 		$W wsec 4; $W wpa_auth 128; $W eap 1 ;;
 	none|"")
 		$W wsec 0; $W wpa_auth 0; $W eap 0 ;;
-	*)	wireless_setup_vif_failed UNSUPPORTED_ENCRYPTION; return ;;
+	*)	lock -u $NVDIR.cfg; wireless_setup_vif_failed UNSUPPORTED_ENCRYPTION; return ;;
 	esac
 	$W up
 	$W ssid "$ssid"
+	lock -u $NVDIR.cfg
 	ip link set "$ifname" up
 	wireless_add_vif "$VIF" "$ifname"
 
@@ -175,10 +191,12 @@ drv_broadcom_setup() {
 	else
 		rm -f "$nv"
 	fi
-	# a bridge precisa ter o wl antes do eapd abrir os sockets nela
-	sleep 1
-	auth_restart
 	wireless_set_up
+	# o netifd poe o wl na bridge depois do setup, com hairpin_mode e
+	# multicast_to_unicast ligados; com hairpin os eventos do driver nao
+	# chegam ao eapd e o nas nunca comeca o 4-way.  Espera a porta, desliga
+	# os dois e so entao (re)inicia eapd + nas
+	(port_fix "$ifname"; auth_restart) >/dev/null 2>&1 </dev/null &
 }
 
 drv_broadcom_teardown() {
@@ -189,7 +207,10 @@ drv_broadcom_teardown() {
 	rm -f "$NVDIR/$ifname.nv"
 	auth_restart
 	[ -d "/sys/class/net/$ifname" ] || return 0
+	mkdir -p $NVDIR
+	lock $NVDIR.cfg
 	wl -i "$ifname" down
+	lock -u $NVDIR.cfg
 	ip link set "$ifname" down
 }
 
