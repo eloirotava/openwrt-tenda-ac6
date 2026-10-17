@@ -56,6 +56,14 @@ jobs:
           arm-openwrt-linux-muslgnueabi-objcopy --only-keep-debug out/wl.ko out/wl.ko.debug
           arm-openwrt-linux-muslgnueabi-strip --strip-debug out/wl.ko
           modinfo out/wl.ko | grep -E 'vermagic|description'
+          # libnvram.so para o nas/eapd de fabrica (uClibc): a libc.so.0 de
+          # verdade e a do Tenda; aqui so um stub com o soname para o NEEDED
+          echo 'void __stub(void){}' > stub.c
+          arm-openwrt-linux-muslgnueabi-gcc -shared -nostdlib -Wl,-soname,libc.so.0 -o libc.so.0 stub.c
+          arm-openwrt-linux-muslgnueabi-gcc -O2 -Wall -fPIC -shared -nostdlib \
+            -Wl,-soname,libnvram.so -o out/libnvram.so \
+            package/kernel/wl-tenda/nvram-shim/nvram.c -Wl,--no-as-needed ./libc.so.0
+          arm-openwrt-linux-muslgnueabi-readelf -d out/libnvram.so | grep -E 'NEEDED|SONAME'
           echo "commit ${{ github.sha }}" > out/BUILD
           ls -la out
 
