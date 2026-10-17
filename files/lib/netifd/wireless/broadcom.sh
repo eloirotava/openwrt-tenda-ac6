@@ -47,8 +47,9 @@ auth_stop() {
 	done
 	[ -n "$pids" ] || return 0
 	kill $pids 2>/dev/null
-	while [ $n -lt 10 ] && kill -0 $pids 2>/dev/null; do
-		sleep 0.2; n=$((n + 1))
+	# o sleep do busybox nao aceita fracao: ate 2 s em passos de 1 s
+	while [ $n -lt 2 ] && kill -0 $pids 2>/dev/null; do
+		sleep 1; n=$((n + 1))
 	done
 	kill -9 $pids 2>/dev/null
 	return 0
@@ -127,7 +128,12 @@ drv_broadcom_setup() {
 	$W infra 1
 	$W auth 0
 	[ -n "$country" ] && $W country "${country%%/*}" >/dev/null 2>&1
-	$W chanspec "$(chanspec "$channel" "$htmode" "$band")"
+	# a tabela de regulamentacao do wl de fabrica recusa larguras conforme o
+	# pais (BR: ate 40 MHz no 5 GHz): cai para 40 e depois 20 MHz
+	$W chanspec "$(chanspec "$channel" "$htmode" "$band")" 2>/dev/null ||
+	$W chanspec "$(chanspec "$channel" HT40 "$band")" 2>/dev/null ||
+	$W chanspec "$channel" ||
+	logger -t broadcom.sh "$ifname: canal $channel recusado pelo driver"
 	[ -n "$txpower" ] && $W txpwr1 -o -d "$txpower"
 	$W closed "${hidden:-0}"
 	case "$encryption" in
