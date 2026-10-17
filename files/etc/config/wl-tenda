@@ -1,0 +1,7 @@
+# Driver wl (Broadcom 9.10) - ver /etc/init.d/wl-tenda. Os radios ficam no
+# /etc/config/wireless (type broadcom).
+
+# depois de max_fails boots seguidos sem ficar estavel, o wl nao carrega
+config guard 'guard'
+	option max_fails '3'
+	option stable_secs '600'
