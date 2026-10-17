@@ -193,8 +193,7 @@ index 9ec78cd..7debcb5 100644
 +		memcpy(&v, r + 68, 4); e->tx_rate.rate = v;
 +		memcpy(&v, r + 72, 4); e->rx_rate.rate = v;
 +
-+		/* bytes e retentativas (ver 5; no wl 9.10 tx_pkts_retried em 160): so
-+		 * se o driver mandou a struct inteira */
++		/* bytes e retentativas (ver 5, wl 9.10: retried em 160): struct inteira */
 +		memcpy(&v, r + 56, 4); e->tx_failed = v;
 +		memcpy(&l, r + 2, 2);
 +		if (l >= 164) {
