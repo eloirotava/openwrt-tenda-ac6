@@ -935,7 +935,11 @@ static int wl_bcma_probe(struct bcma_device *core)
 	struct wl_info *wl;
 	int ret;
 
-	if (core->core_unit != 0)
+	/*
+	 * so o d11 do proprio SoC: o 43217 PCIe tambem vira bcma (bcma1, via
+	 * bcma-pci-bridge), mas esse e PCI_BUS e vai pelo wl_pci_probe
+	 */
+	if (core->bus->hosttype != BCMA_HOSTTYPE_SOC || core->core_unit != 0)
 		return -ENODEV;
 
 	ret = dma_set_mask_and_coherent(core->dma_dev, DMA_BIT_MASK(32));
