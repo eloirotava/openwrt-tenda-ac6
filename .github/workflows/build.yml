@@ -140,3 +140,12 @@ jobs:
         with:
           name: tenda-ac6-v1
           path: out/
+
+      # o Post do actions/cache salva o toolchain depois deste passo: sem
+      # espaco (build_dir/target, bin com o SDK) o tar falhava com "No space
+      # left on device" e o toolchain nunca ficava no cache deste branch
+      - name: Libera disco para os caches
+        if: always()
+        run: |
+          rm -rf src/build_dir/target-* src/bin src/tmp src/logs src/staging_dir/target-*
+          df -h . | tail -1
