@@ -1,0 +1,28 @@
+siutils.c: si_set_sromctl nao escreve sem controlador de SROM (CC_CAP_SROM): no
+BCM53573 a escrita da imprecise external abort.
+
+--- a/shared/siutils.c	2026-10-17 09:50:46.605079465 -0300
++++ b/shared/siutils.c	2026-10-17 09:50:46.645080497 -0300
+@@ -7831,12 +7831,21 @@
+ 	uint origidx = si_coreidx(sih);
+ 	osl_t *osh = si_osh(sih);
+ 
++	/*
++	 * sem controlador de SROM (BCM53573: CC_CAP_SROM zerado) a escrita em
++	 * sromcontrol volta erro de slave no AXI (imprecise external abort)
++	 */
++	if (!(sih->cccaps & CC_CAP_SROM))
++		return BCME_UNSUPPORTED;
++
+ 	cc = si_setcoreidx(sih, SI_CC_IDX);
+ 	ASSERT((uintptr)cc);
+ 
+ 	/* get chipcommon rev */
+-	if (si_corerev(sih) < 32)
++	if (si_corerev(sih) < 32) {
++		si_setcoreidx(sih, origidx);
+ 		return BCME_UNSUPPORTED;
++	}
+ 
+ 	W_REG(osh, &cc->sromcontrol, value);
+ 
