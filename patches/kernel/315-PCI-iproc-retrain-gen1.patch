@@ -1,0 +1,45 @@
+From: Developer <dev@localhost>
+Subject: [PATCH] PCI: iproc: retrain at Gen1 when the link stays down
+
+Waiting longer (previous patch) is not enough on the Tenda AC6 v1: in
+some boots the BCM43217 never trains on its own.  The vendor driver
+always sets the target speed and sets Retrain Link before checking;
+do that as a fallback and log the raw status for diagnosis.
+
+--- a/drivers/pci/controller/pcie-iproc.c	2026-10-17 13:58:49.508506532 -0300
++++ b/drivers/pci/controller/pcie-iproc.c	2026-10-17 13:59:07.536975296 -0300
+@@ -790,7 +790,33 @@
+ 		msleep(50);
+ 	}
+ 	if (!(val & PCIE_PHYLINKUP) || !(val & PCIE_DL_ACTIVE)) {
+-		dev_err(dev, "PHY or data link is INACTIVE!\n");
++		/*
++		 * Still down: do what the vendor driver does, drop the target
++		 * speed to Gen1 and ask the root port to retrain the link.
++		 */
++		iproc_pci_raw_config_read32(pcie, 0,
++				IPROC_PCI_EXP_CAP + PCI_EXP_LNKSTA, 2, &link_status);
++		dev_info(dev, "link down (status %#x, lnksta %#x), retraining at Gen1\n",
++			 val, link_status);
++		iproc_pci_raw_config_read32(pcie, 0,
++				IPROC_PCI_EXP_CAP + PCI_EXP_LNKCTL2, 4, &link_ctrl);
++		link_ctrl = (link_ctrl & ~PCI_EXP_LNKCTL2_TLS) | PCI_EXP_LNKCTL2_TLS_2_5GT;
++		iproc_pci_raw_config_write32(pcie, 0,
++				IPROC_PCI_EXP_CAP + PCI_EXP_LNKCTL2, 4, link_ctrl);
++		iproc_pci_raw_config_read32(pcie, 0,
++				IPROC_PCI_EXP_CAP + PCI_EXP_LNKCTL, 2, &link_ctrl);
++		iproc_pci_raw_config_write32(pcie, 0,
++				IPROC_PCI_EXP_CAP + PCI_EXP_LNKCTL, 2,
++				link_ctrl | PCI_EXP_LNKCTL_RL);
++		for (i = 0; i < IPROC_PCIE_LINK_WAIT_MS / 50; i++) {
++			msleep(50);
++			val = iproc_pcie_read_reg(pcie, IPROC_PCIE_LINK_STATUS);
++			if ((val & PCIE_PHYLINKUP) && (val & PCIE_DL_ACTIVE))
++				break;
++		}
++	}
++	if (!(val & PCIE_PHYLINKUP) || !(val & PCIE_DL_ACTIVE)) {
++		dev_err(dev, "PHY or data link is INACTIVE! (status %#x)\n", val);
+ 		return -ENODEV;
+ 	}
+ 	if (i)
