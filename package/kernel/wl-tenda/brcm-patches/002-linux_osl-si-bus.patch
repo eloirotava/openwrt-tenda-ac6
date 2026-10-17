@@ -1,0 +1,145 @@
+linux_osl.c: core d11 do SoC (SI_BUS) com DMA pelo dma_dev do bcma e config space
+imitando o PCI falso (hndpci) do kernel de fabrica.
+
+--- a/shared/linux_osl.c	2026-10-17 09:35:41.685953013 -0300
++++ b/shared/linux_osl.c	2026-10-17 09:35:41.693953214 -0300
+@@ -141,6 +141,18 @@
+ 	uint32  flags;		/* If specific cases to be handled in the OSL */
+ };
+ 
++/*
++ * device de DMA: no PCI_BUS osh->pdev e o pci_dev; no SI_BUS (core d11 do
++ * SoC no bcma) a casca passa direto o struct device de DMA
++ */
++static struct device *
++osl_dmadev(osl_t *osh)
++{
++	if (osh->bustype == SI_BUS)
++		return (struct device *)osh->pdev;
++	return &((struct pci_dev *)osh->pdev)->dev;
++}
++
+ #define OSL_PKTTAG_CLEAR(p) \
+ do { \
+ 	struct sk_buff *s = (struct sk_buff *)(p); \
+@@ -1039,6 +1051,10 @@
+ 	/* only 4byte access supported */
+ 	ASSERT(size == 4);
+ 
++	/* core do SoC: como o PCI falso (hndpci) do kernel de fabrica */
++	if (osh->bustype == SI_BUS)
++		return 0xffffffff;
++
+ 	do {
+ 		pci_read_config_dword(osh->pdev, offset, &val);
+ 		if (val != 0xffffffff)
+@@ -1064,6 +1080,9 @@
+ 	/* only 4byte access supported */
+ 	ASSERT(size == 4);
+ 
++	if (osh->bustype == SI_BUS)
++		return;
++
+ 	do {
+ 		pci_write_config_dword(osh->pdev, offset, val);
+ 		if (offset != PCI_BAR0_WIN)
+@@ -1084,6 +1103,8 @@
+ osl_pci_bus(osl_t *osh)
+ {
+ 	ASSERT(osh && (osh->magic == OS_HANDLE_MAGIC) && osh->pdev);
++	if (osh->bustype == SI_BUS)
++		return 0;
+ 
+ #if defined(__ARM_ARCH_7A__) && LINUX_VERSION_CODE > KERNEL_VERSION(2, 6, 35)
+ 	return pci_domain_nr(((struct pci_dev *)osh->pdev)->bus);
+@@ -1097,6 +1118,8 @@
+ osl_pci_slot(osl_t *osh)
+ {
+ 	ASSERT(osh && (osh->magic == OS_HANDLE_MAGIC) && osh->pdev);
++	if (osh->bustype == SI_BUS)
++		return 0;
+ 
+ #if defined(__ARM_ARCH_7A__) && LINUX_VERSION_CODE > KERNEL_VERSION(2, 6, 35)
+ 	return PCI_SLOT(((struct pci_dev *)osh->pdev)->devfn) + 1;
+@@ -1110,6 +1133,8 @@
+ osl_pcie_domain(osl_t *osh)
+ {
+ 	ASSERT(osh && (osh->magic == OS_HANDLE_MAGIC) && osh->pdev);
++	if (osh->bustype == SI_BUS)
++		return 0;
+ 
+ 	return pci_domain_nr(((struct pci_dev *)osh->pdev)->bus);
+ }
+@@ -1119,6 +1144,8 @@
+ osl_pcie_bus(osl_t *osh)
+ {
+ 	ASSERT(osh && (osh->magic == OS_HANDLE_MAGIC) && osh->pdev);
++	if (osh->bustype == SI_BUS)
++		return 0;
+ 
+ 	return ((struct pci_dev *)osh->pdev)->bus->number;
+ }
+@@ -1302,7 +1329,7 @@
+ #else
+ 	{
+ 		dma_addr_t pap_lin;
+-		va = pci_alloc_consistent(osh->pdev, size, &pap_lin);
++		va = pci_alloc_consistent(osl_dmadev(osh), size, &pap_lin);
+ 		*pap = (dmaaddr_t)pap_lin;
+ 	}
+ #endif
+@@ -1317,7 +1344,7 @@
+ #ifdef __ARM_ARCH_7A__
+ 	kfree(va);
+ #else
+-	pci_free_consistent(osh->pdev, size, va, (dma_addr_t)pa);
++	pci_free_consistent(osl_dmadev(osh), size, va, (dma_addr_t)pa);
+ #endif
+ }
+ 
+@@ -1345,12 +1372,12 @@
+ 					for_each_sg(sg, s, nsegs, i) {
+ 						if (sg_phys(s) >= ACP_WIN_LIMIT) {
+ 							dma_map_page(
+-							&((struct pci_dev *)osh->pdev)->dev,
++							osl_dmadev(osh),
+ 							sg_page(s), s->offset, s->length, dir);
+ 						}
+ 					}
+ 				} else
+-					pci_map_sg(osh->pdev, sg, nsegs, dir);
++					pci_map_sg(osl_dmadev(osh), sg, nsegs, dir);
+ 			} else {
+ 				nsegs = 1;
+ 				ASSERT(totsegs + nsegs <= MAX_DMA_SEGS);
+@@ -1364,10 +1391,10 @@
+ 
+ #ifdef CTFMAP
+ 				/* Map size bytes (not skb->len) for ctf bufs */
+-				pci_map_single(osh->pdev, PKTDATA(osh, skb),
++				pci_map_single(osl_dmadev(osh), PKTDATA(osh, skb),
+ 				    PKTISCTF(osh, skb) ? CTFMAPSZ : PKTLEN(osh, skb), dir);
+ #else
+-				pci_map_single(osh->pdev, PKTDATA(osh, skb), PKTLEN(osh, skb), dir);
++				pci_map_single(osl_dmadev(osh), PKTDATA(osh, skb), PKTLEN(osh, skb), dir);
+ 
+ #endif
+ 			}
+@@ -1394,7 +1421,7 @@
+ 	}
+ #endif /* BCM47XX_CA9 */
+ 
+-	return (pci_map_single(osh->pdev, va, size, dir));
++	return (pci_map_single(osl_dmadev(osh), va, size, dir));
+ }
+ 
+ void BCMFASTPATH
+@@ -1410,7 +1437,7 @@
+ #endif /* BCM47XX_CA9 */
+ 
+ 	dir = (direction == DMA_TX)? PCI_DMA_TODEVICE: PCI_DMA_FROMDEVICE;
+-	pci_unmap_single(osh->pdev, (uint32)pa, size, dir);
++	pci_unmap_single(osl_dmadev(osh), (uint32)pa, size, dir);
+ }
+ 
+ /* OSL function for CPU relax */

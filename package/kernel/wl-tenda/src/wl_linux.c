@@ -11,6 +11,7 @@
 
 #include <linux/module.h>
 #include <linux/pci.h>
+#include <linux/bcma/bcma.h>
 #include <linux/netdevice.h>
 #include <linux/etherdevice.h>
 #include <linux/ethtool.h>
@@ -25,6 +26,7 @@
 #include <bcmdefs.h>
 #include <osl.h>
 #include <bcmutils.h>
+#include <bcmdevs.h>
 #include <wlioctl.h>
 
 #include "wl_abi.h"
@@ -62,7 +64,7 @@ struct wl_info {
 	wlc_pub_t		*pub;
 	struct wlc_info		*wlc;
 	osl_t			*osh;
-	struct pci_dev		*pdev;
+	struct device		*hwdev;		/* pci_dev ou core bcma */
 	struct net_device	*dev;		/* interface primaria */
 	struct wl_if		*iflist;
 	struct wl_timer		*timers;
@@ -629,7 +631,7 @@ static struct wl_if *wl_alloc_if(struct wl_info *wl, struct wlc_if *wlcif,
 
 	dev->netdev_ops = &wl_netdev_ops;
 	dev->ethtool_ops = &wl_ethtool_ops;
-	SET_NETDEV_DEV(dev, &wl->pdev->dev);
+	SET_NETDEV_DEV(dev, wl->hwdev);
 	eth_hw_addr_set(dev, WLPUB_CUR_ETHERADDR(wl->pub));
 	snprintf(dev->name, IFNAMSIZ, fmt, wl->unit, unit);
 	strscpy(wlif->name, dev->name, sizeof(wlif->name));
@@ -724,7 +726,8 @@ static void wl_free(struct wl_info *wl)
 			obj_registry_free(wl->objr, wl->osh);
 		}
 	}
-	if (wl->regsva)
+	/* no core bcma os registradores sao do barramento */
+	if (wl->regsva && dev_is_pci(wl->hwdev))
 		iounmap(wl->regsva);
 	if (wl->osh)
 		osl_detach(wl->osh);
@@ -743,11 +746,111 @@ static bool wl_devmatch(u16 vendor, u16 device)
 		device == 0x0576 || (device >= 0xa7f8 && device < 0xa7f8 + 1000);
 }
 
-static int wl_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+/*
+ * parte comum aos dois barramentos: o radio 2.4 e PCIe (PCI_BUS), o 5 GHz
+ * e o core d11 do SoC (SI_BUS).  osldev e quem faz DMA (osl_attach)
+ */
+static struct wl_info *wl_attach_hw(struct device *hwdev, struct device *osldev,
+	u16 vendor, u16 device, uint bustype, void *btparam, void __iomem *regs,
+	int irq, int *retp)
 {
 	struct wl_info *wl;
 	struct wl_if *wlif;
 	uint err = 0;
+	int ret;
+
+	wl = kzalloc(sizeof(*wl), GFP_KERNEL);
+	if (!wl) {
+		if (dev_is_pci(hwdev))
+			iounmap(regs);
+		*retp = -ENOMEM;
+		return NULL;
+	}
+
+	wl->hwdev = hwdev;
+	wl->unit = wl_units;
+	wl->irq = irq;
+	wl->regsva = regs;
+	spin_lock_init(&wl->lock);
+	spin_lock_init(&wl->isr_lock);
+	mutex_init(&wl->perimeter);
+	tasklet_setup(&wl->dpc_tasklet, wl_dpc);
+
+	ret = -ENOMEM;
+	wl->osh = osl_attach(osldev, bustype, TRUE, NULL);
+	if (!wl->osh)
+		goto err_free;
+
+	/*
+	 * registro de objetos (WL_OBJ_REGISTRY), como o wl_attach original:
+	 * cada radio tem o seu; a lista OBJR_WL_LIST guarda os wl_info
+	 * que dividem o mesmo chip (RSDB: dois d11 no SoC)
+	 */
+	wl->objr = obj_registry_alloc(wl->osh, OBJR_ENTRIES);
+	if (!wl->objr)
+		goto err_free;
+	obj_registry_set(wl->objr, OBJR_SELF, wl->objr);
+	obj_registry_ref(wl->objr, OBJR_SELF);
+	wl->wl_list = obj_registry_get(wl->objr, OBJR_WL_LIST);
+	if (!wl->wl_list) {
+		wl->wl_list = MALLOCZ(wl->osh, OBJR_WL_LIST_SIZE);
+		if (!wl->wl_list)
+			goto err_free;
+		obj_registry_set(wl->objr, OBJR_WL_LIST, wl->wl_list);
+	}
+	obj_registry_ref(wl->objr, OBJR_WL_LIST);
+	wl->wl_list[0] = wl;
+
+	wl->wlc = wlc_attach(wl, vendor, device, wl->unit, FALSE, wl->osh,
+		(void __force *)regs, bustype, btparam, wl->objr, &err);
+	if (!wl->wlc) {
+		dev_err(hwdev, "wl%d: wlc_attach falhou (err %u)\n",
+			wl->unit, err);
+		ret = -ENODEV;
+		goto err_free;
+	}
+	wl->pub = wlc_pub(wl->wlc);
+
+	wlif = wl_alloc_if(wl, wlc_wlcif_get_by_index(wl->wlc, 0), 0, "wl%d");
+	if (!wlif)
+		goto err_free;
+	/* wl_alloc_if usou "wl%d" com unit do radio */
+	wl->dev = wlif->dev;
+
+	wlc_module_register(wl->pub, NULL, "linux", wl, NULL,
+		wl_linux_watchdog, NULL, NULL);
+
+	ret = request_irq(wl->irq, wl_isr, IRQF_SHARED, wlif->name, wl);
+	if (ret) {
+		dev_err(hwdev, "wl%d: request_irq(%d) falhou\n",
+			wl->unit, wl->irq);
+		goto err_free;
+	}
+	wl->irq_ok = true;
+
+	ret = register_netdev(wl->dev);
+	if (ret)
+		goto err_free;
+	wlif->registered = true;
+
+	if (!wl_dma_dev)
+		wl_dma_dev = osldev;
+	wl_units++;
+
+	netdev_info(wl->dev, "Broadcom BCM%04x 802.11 Wireless Controller %s\n",
+		device, WL_VERSION_STR);
+	return wl;
+
+err_free:
+	wl_free(wl);
+	*retp = ret;
+	return NULL;
+}
+
+static int wl_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
+{
+	struct wl_info *wl;
+	void __iomem *regs;
 	u32 val;
 	int ret;
 
@@ -768,104 +871,22 @@ static int wl_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	if (ret)
 		goto err_disable;
 
-	wl = kzalloc(sizeof(*wl), GFP_KERNEL);
-	if (!wl) {
-		ret = -ENOMEM;
-		goto err_disable;
-	}
-
 	dev_info(&pdev->dev, "wl%u: dominio PCI %d, slot %u\n", wl_units,
 		pci_domain_nr(pdev->bus), PCI_SLOT(pdev->devfn));
 
-	wl->pdev = pdev;
-	wl->unit = wl_units;
-	wl->irq = pdev->irq;
-	spin_lock_init(&wl->lock);
-	spin_lock_init(&wl->isr_lock);
-	mutex_init(&wl->perimeter);
-	tasklet_setup(&wl->dpc_tasklet, wl_dpc);
+	ret = -ENOMEM;
+	regs = ioremap(pci_resource_start(pdev, 0), WL_IO_REGSIZE);
+	if (!regs)
+		goto err_disable;
 
-	wl->osh = osl_attach(pdev, PCI_BUS, TRUE, NULL);
-	if (!wl->osh) {
-		ret = -ENOMEM;
-		goto err_free;
-	}
-
-	wl->regsva = ioremap(pci_resource_start(pdev, 0), WL_IO_REGSIZE);
-	if (!wl->regsva) {
-		ret = -ENOMEM;
-		goto err_free;
-	}
-
-	/*
-	 * registro de objetos (WL_OBJ_REGISTRY), como o wl_attach original:
-	 * cada radio PCIe tem o seu; a lista OBJR_WL_LIST guarda os wl_info
-	 * que dividem o mesmo chip (RSDB: dois d11 no SoC)
-	 */
-	wl->objr = obj_registry_alloc(wl->osh, OBJR_ENTRIES);
-	if (!wl->objr) {
-		ret = -ENOMEM;
-		goto err_free;
-	}
-	obj_registry_set(wl->objr, OBJR_SELF, wl->objr);
-	obj_registry_ref(wl->objr, OBJR_SELF);
-	wl->wl_list = obj_registry_get(wl->objr, OBJR_WL_LIST);
-	if (!wl->wl_list) {
-		wl->wl_list = MALLOCZ(wl->osh, OBJR_WL_LIST_SIZE);
-		if (!wl->wl_list) {
-			ret = -ENOMEM;
-			goto err_free;
-		}
-		obj_registry_set(wl->objr, OBJR_WL_LIST, wl->wl_list);
-	}
-	obj_registry_ref(wl->objr, OBJR_WL_LIST);
-	wl->wl_list[0] = wl;
-
-	wl->wlc = wlc_attach(wl, pdev->vendor, pdev->device, wl->unit, FALSE,
-		wl->osh, (void __force *)wl->regsva, PCI_BUS, pdev, wl->objr, &err);
-	if (!wl->wlc) {
-		dev_err(&pdev->dev, "wl%d: wlc_attach falhou (err %u)\n",
-			wl->unit, err);
-		ret = -ENODEV;
-		goto err_free;
-	}
-	wl->pub = wlc_pub(wl->wlc);
-
-	wlif = wl_alloc_if(wl, wlc_wlcif_get_by_index(wl->wlc, 0), 0, "wl%d");
-	if (!wlif) {
-		ret = -ENOMEM;
-		goto err_free;
-	}
-	/* wl_alloc_if usou "wl%d" com unit do radio */
-	wl->dev = wlif->dev;
-
-	wlc_module_register(wl->pub, NULL, "linux", wl, NULL,
-		wl_linux_watchdog, NULL, NULL);
-
-	ret = request_irq(wl->irq, wl_isr, IRQF_SHARED, wlif->name, wl);
-	if (ret) {
-		dev_err(&pdev->dev, "wl%d: request_irq(%d) falhou\n",
-			wl->unit, wl->irq);
-		goto err_free;
-	}
-	wl->irq_ok = true;
-
-	ret = register_netdev(wl->dev);
-	if (ret)
-		goto err_free;
-	wlif->registered = true;
+	wl = wl_attach_hw(&pdev->dev, &pdev->dev, pdev->vendor, pdev->device,
+		PCI_BUS, pdev, regs, pdev->irq, &ret);
+	if (!wl)
+		goto err_disable;	/* wl_free ja soltou regs */
 
 	pci_set_drvdata(pdev, wl);
-	if (!wl_dma_dev)
-		wl_dma_dev = &pdev->dev;
-	wl_units++;
-
-	netdev_info(wl->dev, "Broadcom BCM%04x 802.11 Wireless Controller %s\n",
-		pdev->device, WL_VERSION_STR);
 	return 0;
 
-err_free:
-	wl_free(wl);
 err_disable:
 	pci_disable_device(pdev);
 	return ret;
@@ -903,6 +924,65 @@ static struct pci_driver wl_pci_driver = {
 	.remove		= wl_pci_remove,
 };
 
+/*
+ * radio 5 GHz: core d11 (0x812) do BCM53573.  No kernel de fabrica ele
+ * aparecia como PCI falso (hndpci) e o si_doattach trocava para SI_BUS ao
+ * ler 0xffffffff do config space; aqui ja entramos com SI_BUS.  A unidade 1
+ * do d11 e o 2o MAC do mesmo radio, controlado pelo nucleo via si_*
+ */
+static int wl_bcma_probe(struct bcma_device *core)
+{
+	struct wl_info *wl;
+	int ret;
+
+	if (core->core_unit != 0)
+		return -ENODEV;
+
+	ret = dma_set_mask_and_coherent(core->dma_dev, DMA_BIT_MASK(32));
+	if (ret)
+		return ret;
+
+	dev_info(&core->dev, "wl%u: core d11 rev %u, irq %u\n", wl_units,
+		core->id.rev, core->irq);
+
+	wl = wl_attach_hw(&core->dev, core->dma_dev, PCI_VENDOR_ID_BROADCOM,
+		BCM53573_D11AC5G_ID, SI_BUS, NULL, core->io_addr, core->irq, &ret);
+	if (!wl)
+		return ret;
+
+	bcma_set_drvdata(core, wl);
+	return 0;
+}
+
+static void wl_bcma_remove(struct bcma_device *core)
+{
+	struct wl_info *wl = bcma_get_drvdata(core);
+
+	if (!wl)
+		return;
+
+	WL_LOCK(wl);
+	if (WLPUB_UP(wl->pub))
+		wl_down(wl);
+	WL_UNLOCK(wl);
+
+	wl_free(wl);
+	bcma_set_drvdata(core, NULL);
+}
+
+static const struct bcma_device_id wl_bcma_tbl[] = {
+	BCMA_CORE(BCMA_MANUF_BCM, BCMA_CORE_80211, BCMA_ANY_REV, BCMA_ANY_CLASS),
+	{ }
+};
+MODULE_DEVICE_TABLE(bcma, wl_bcma_tbl);
+
+static struct bcma_driver wl_bcma_driver = {
+	.name		= WL_DRV_NAME,
+	.id_table	= wl_bcma_tbl,
+	.probe		= wl_bcma_probe,
+	.remove		= wl_bcma_remove,
+};
+
 static int __init wl_module_init(void)
 {
 	int err = wlp_init();
@@ -911,12 +991,22 @@ static int __init wl_module_init(void)
 		return err;
 	err = pci_register_driver(&wl_pci_driver);
 	if (err)
-		wlp_exit();
+		goto err_wlp;
+	err = bcma_driver_register(&wl_bcma_driver);
+	if (err)
+		goto err_pci;
+	return 0;
+
+err_pci:
+	pci_unregister_driver(&wl_pci_driver);
+err_wlp:
+	wlp_exit();
 	return err;
 }
 
 static void __exit wl_module_exit(void)
 {
+	bcma_driver_unregister(&wl_bcma_driver);
 	pci_unregister_driver(&wl_pci_driver);
 	wl_nvram_free();
 	wlp_exit();
@@ -926,4 +1016,5 @@ module_init(wl_module_init);
 module_exit(wl_module_exit);
 
 MODULE_DESCRIPTION("Broadcom wl (nucleo 9.10 do Tenda AC6) para OpenWrt");
-MODULE_LICENSE("Proprietary");
+/* GPL por decisao do usuario (2026-10-17): uso pessoal no lab, sem distribuir */
+MODULE_LICENSE("GPL");

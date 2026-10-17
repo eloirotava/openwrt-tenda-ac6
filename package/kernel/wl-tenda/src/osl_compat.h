@@ -17,40 +17,44 @@
 #define PCI_DMA_FROMDEVICE	DMA_FROM_DEVICE
 #define PCI_DMA_NONE		DMA_NONE
 
-static inline void *pci_alloc_consistent(struct pci_dev *pdev, size_t size,
+/*
+ * recebem o device de DMA (osl_dmadev): no PCI e &pdev->dev, no core d11
+ * do SoC (SI_BUS) e o dma_dev do bcma
+ */
+static inline void *pci_alloc_consistent(struct device *dev, size_t size,
 	dma_addr_t *handle)
 {
-	return dma_alloc_coherent(&pdev->dev, size, handle, GFP_ATOMIC);
+	return dma_alloc_coherent(dev, size, handle, GFP_ATOMIC);
 }
 
-static inline void pci_free_consistent(struct pci_dev *pdev, size_t size,
+static inline void pci_free_consistent(struct device *dev, size_t size,
 	void *va, dma_addr_t handle)
 {
-	dma_free_coherent(&pdev->dev, size, va, handle);
+	dma_free_coherent(dev, size, va, handle);
 }
 
-static inline dma_addr_t pci_map_single(struct pci_dev *pdev, void *ptr,
+static inline dma_addr_t pci_map_single(struct device *dev, void *ptr,
 	size_t size, int dir)
 {
-	return dma_map_single(&pdev->dev, ptr, size, (enum dma_data_direction)dir);
+	return dma_map_single(dev, ptr, size, (enum dma_data_direction)dir);
 }
 
-static inline void pci_unmap_single(struct pci_dev *pdev, dma_addr_t addr,
+static inline void pci_unmap_single(struct device *dev, dma_addr_t addr,
 	size_t size, int dir)
 {
-	dma_unmap_single(&pdev->dev, addr, size, (enum dma_data_direction)dir);
+	dma_unmap_single(dev, addr, size, (enum dma_data_direction)dir);
 }
 
-static inline int pci_map_sg(struct pci_dev *pdev, struct scatterlist *sg,
+static inline int pci_map_sg(struct device *dev, struct scatterlist *sg,
 	int nents, int dir)
 {
-	return dma_map_sg(&pdev->dev, sg, nents, (enum dma_data_direction)dir);
+	return dma_map_sg(dev, sg, nents, (enum dma_data_direction)dir);
 }
 
-static inline void pci_unmap_sg(struct pci_dev *pdev, struct scatterlist *sg,
+static inline void pci_unmap_sg(struct device *dev, struct scatterlist *sg,
 	int nents, int dir)
 {
-	dma_unmap_sg(&pdev->dev, sg, nents, (enum dma_data_direction)dir);
+	dma_unmap_sg(dev, sg, nents, (enum dma_data_direction)dir);
 }
 #endif
 
