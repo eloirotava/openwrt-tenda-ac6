@@ -31,7 +31,7 @@ jobs:
           sudo apt-get install -y build-essential clang flex bison g++ gawk \
             gcc-multilib g++-multilib gettext git libncurses-dev libssl-dev \
             python3-setuptools rsync swig unzip zlib1g-dev file wget zstd \
-            binutils-arm-linux-gnueabi gcc-arm-linux-gnueabi
+            binutils-arm-linux-gnueabi
 
       - name: OpenWrt
         run: |
@@ -74,10 +74,16 @@ jobs:
           U=src/files/usr/lib/tenda
           mkdir -p $U
           tar -xzf stock-userland.tgz -C $U
+          # clang + ld do binutils ARM (o gcc-arm-linux-gnueabi do Ubuntu briga
+          # com o gcc-multilib); o shim so usa <stddef.h>
+          CL="clang --target=arm-linux-gnueabi -march=armv7-a -mfloat-abi=soft -fPIC -O2 -Wall"
           echo 'void __stub(void){}' > stub.c
-          arm-linux-gnueabi-gcc -shared -nostdlib -Wl,-soname,libc.so.0 -o libc.so.0 stub.c
-          arm-linux-gnueabi-gcc -O2 -Wall -fPIC -shared -nostdlib -Wl,-soname,libnvram.so \
-            -o $U/libnvram.so $P/nvram-shim/nvram.c -Wl,--no-as-needed ./libc.so.0
+          $CL -c stub.c -o stub.o
+          arm-linux-gnueabi-ld -shared -soname libc.so.0 -o libc.so.0 stub.o
+          $CL -c $P/nvram-shim/nvram.c -o nvram.o
+          arm-linux-gnueabi-ld -shared -soname libnvram.so -o $U/libnvram.so nvram.o \
+            --no-as-needed ./libc.so.0
+          arm-linux-gnueabi-readelf -d $U/libnvram.so | grep -E 'NEEDED|SONAME'
           chmod 755 $U/eapd $U/nas $U/wl src/files/usr/sbin/wl src/files/etc/init.d/wl-tenda \
             src/files/lib/netifd/wireless/broadcom.sh
           ls -la $U src/files/lib/ld-uClibc.so.0
