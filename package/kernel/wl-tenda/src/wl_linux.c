@@ -889,7 +889,14 @@ static struct wl_info *wl_attach_hw(struct device *hwdev, void *oslpdev,
 		goto err_free;
 	wlif->registered = true;
 
-	if (!wl_dma_dev)
+	/*
+	 * osl_cache_flush/inv do 9.10 sincronizam o cache sem device (endereco
+	 * fisico): vale o device do SoC (bcma, mapeamento direto).  Com o do
+	 * PCIe, que tem deslocamento proprio, o cache dos buffers do 5 GHz era
+	 * limpo/invalidado no endereco errado e o SoC travava (so com os dois
+	 * radios anexados)
+	 */
+	if (!wl_dma_dev || bustype == SI_BUS)
 		wl_dma_dev = dmadev;
 	wl_units++;
 
