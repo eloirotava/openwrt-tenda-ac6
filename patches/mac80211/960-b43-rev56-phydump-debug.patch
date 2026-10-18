@@ -1,12 +1,9 @@
 From: Claude <noreply@anthropic.com>
 Subject: b43: phydump module parameter (debug, core rev 56)
 
-Writing /sys/module/b43/parameters/phydump prints the AC-PHY rev 24 /
-radio 20693 registers and PHY table 7 to the console, in the same format
-as the wl casca dump, to diff b43 against wl on the BCM53573 5 GHz core.
 
 diff --git a/drivers/net/wireless/broadcom/b43/main.c b/drivers/net/wireless/broadcom/b43/main.c
-index b3830f9..706509c 100644
+index b3830f9..3f5b8b9 100644
 --- a/drivers/net/wireless/broadcom/b43/main.c
 +++ b/drivers/net/wireless/broadcom/b43/main.c
 @@ -397,6 +397,7 @@ static struct ieee80211_supported_band b43_band_2ghz_limited = {
@@ -26,7 +23,7 @@ index b3830f9..706509c 100644
  
  	/* Turn the Analog on and initialize the PHY. */
  	phy->ops->switch_analog(dev, 1);
-@@ -7755,6 +7758,72 @@ static struct b43_wl *b43_wireless_init(struct b43_bus_dev *dev)
+@@ -7755,6 +7758,76 @@ static struct b43_wl *b43_wireless_init(struct b43_bus_dev *dev)
   * so a hang never turns into a boot loop. Unit 1 is the second MAC of the
   * same 2x2 PHY and is never attached on its own.
   */
@@ -82,8 +79,12 @@ index b3830f9..706509c 100644
 +	if (!dev)
 +		return -ENODEV;
 +	mutex_lock(&dev->wl->mutex);
-+	if (b43_status(dev) >= B43_STAT_INITIALIZED)
++	if (b43_status(dev) >= B43_STAT_INITIALIZED) {
++		/* PHY/radio access with the MAC running aborts on this core */
++		b43_mac_suspend(dev);
 +		b43_ac56_phydump(dev);
++		b43_mac_enable(dev);
++	}
 +	else
 +		pr_warn("b43 phydump: core not initialized\n");
 +	mutex_unlock(&dev->wl->mutex);
