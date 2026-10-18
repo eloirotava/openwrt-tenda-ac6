@@ -162,6 +162,9 @@ int wl_up(struct wl_info *wl)
 	if (WLPUB_UP(wl->pub))
 		return 0;
 
+	/* o DMA do 43217 so fica liberado com o radio no ar (ver wl_down) */
+	if (dev_is_pci(wl->hwdev))
+		pci_set_master(to_pci_dev(wl->hwdev));
 	err = wlc_up(wl->wlc);
 	if (err)
 		return err;
@@ -186,6 +189,14 @@ void wl_down(struct wl_info *wl)
 	 * desliga de vez (wl_close/remove) mata o tasklet fora do lock.
 	 */
 	wlc_down(wl->wlc);
+	/*
+	 * O 43217 (PCIe) seguia fazendo DMA depois do wlc_down, em buffers ja
+	 * devolvidos ao kernel: corrompia a memoria e o SoC travava sem oops
+	 * (5 GHz no ar com o 2.4 em down: reset em 4 a 21 min; com o bus
+	 * master do 43217 desligado, estavel).  Sem bus master, nada de DMA.
+	 */
+	if (dev_is_pci(wl->hwdev))
+		pci_clear_master(to_pci_dev(wl->hwdev));
 }
 
 void wl_event(struct wl_info *wl, char *ifname, wlc_event_t *e)
@@ -948,6 +959,8 @@ static int wl_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 		goto err_disable;	/* wl_free ja soltou regs */
 
 	pci_set_drvdata(pdev, wl);
+	/* o radio comeca em down: sem DMA ate o primeiro wl_up */
+	pci_clear_master(pdev);
 	return 0;
 
 err_disable:
