@@ -1,0 +1,30 @@
+From: Developer <dev@localhost>
+Subject: [PATCH] ARM: dts: Tenda AC6 v1: reserve 64 KB at the top of RAM for wl trace
+
+Debug only: the wl driver keeps a ring of its last events there so it
+survives a watchdog reset.
+
+--- a/arch/arm/boot/dts/broadcom/bcm47189-tenda-ac6-v1.dts	2026-10-17 16:09:30.216801280 -0300
++++ b/arch/arm/boot/dts/broadcom/bcm47189-tenda-ac6-v1.dts	2026-10-18 05:08:34.556951551 -0300
+@@ -24,6 +24,21 @@
+ 		reg = <0x00000000 0x04000000>;
+ 	};
+ 
++	/*
++	 * 64 KB no topo da RAM fora do kernel: rastro do wl (wl_trace) que
++	 * sobrevive ao reset do watchdog, para achar onde o SoC trava
++	 */
++	reserved-memory {
++		#address-cells = <1>;
++		#size-cells = <1>;
++		ranges;
++
++		wltrace@3ff0000 {
++			reg = <0x03ff0000 0x10000>;
++			no-map;
++		};
++	};
++
+ 	leds {
+ 		compatible = "gpio-leds";
+ 

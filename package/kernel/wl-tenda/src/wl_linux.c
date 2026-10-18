@@ -88,6 +88,68 @@ struct wl_info {
 static uint wl_units;
 
 /*
+ * DIAG wl_trace: anel dos ultimos eventos de cada instancia em 64 KB de RAM
+ * reservados no DTS (0x03ff0000, no-map), escritos sem cache para sobreviver
+ * ao reset do watchdog.  Ao carregar, imprime o que o boot anterior deixou.
+ * Entrada: [0] = unidade<<24 | evento<<16 | arg16, [1] = arg32
+ */
+#define WLTR_PHYS	0x03ff0000
+#define WLTR_SIZE	0x10000
+#define WLTR_MAGIC	0x574c5452	/* "WLTR" */
+#define WLTR_N		4096
+#define WLTR_HDR	4		/* magic, idx, base do modulo, boots */
+enum { TR_ISR_IN = 1, TR_ISR_OUT, TR_DPC_IN, TR_DPC_OUT, TR_TMR_IN, TR_TMR_OUT,
+	TR_IOC_IN, TR_IOC_OUT, TR_XMIT_IN, TR_XMIT_OUT, TR_SENDUP, TR_UP, TR_DOWN,
+	TR_WDOG };
+static u32 __iomem *wltr;
+
+static void wl_tr(uint unit, uint ev, u32 a16, u32 a32)
+{
+	unsigned long flags;
+	u32 i;
+
+	if (!wltr)
+		return;
+	local_irq_save(flags);
+	i = readl(&wltr[1]);
+	writel((unit & 0xff) << 24 | (ev & 0xff) << 16 | (a16 & 0xffff),
+		&wltr[WLTR_HDR + (i % WLTR_N) * 2]);
+	writel(a32, &wltr[WLTR_HDR + (i % WLTR_N) * 2 + 1]);
+	writel(i + 1, &wltr[1]);
+	local_irq_restore(flags);
+}
+#define WLTR(wl, ev, a16, a32)	wl_tr((wl)->unit, ev, a16, (u32)(a32))
+
+static void wl_tr_init(void)
+{
+	u32 i, n, k, w0, w1;
+
+	wltr = ioremap(WLTR_PHYS, WLTR_SIZE);
+	if (!wltr)
+		return;
+	if (readl(&wltr[0]) == WLTR_MAGIC) {
+		n = readl(&wltr[1]);
+		pr_warn("wltr: boot anterior: %u eventos, base %08x, boots %u\n",
+			n, readl(&wltr[2]), readl(&wltr[3]));
+		for (k = n > 64 ? n - 64 : 0; k < n; k++) {
+			i = k % WLTR_N;
+			w0 = readl(&wltr[WLTR_HDR + i * 2]);
+			w1 = readl(&wltr[WLTR_HDR + i * 2 + 1]);
+			pr_warn("wltr %u: u%u ev%u a16=%04x a32=%08x\n", k,
+				w0 >> 24, (w0 >> 16) & 0xff, w0 & 0xffff, w1);
+		}
+		writel(readl(&wltr[3]) + 1, &wltr[3]);
+	} else {
+		writel(WLTR_MAGIC, &wltr[0]);
+		writel(0, &wltr[3]);
+	}
+	writel(0, &wltr[1]);
+	writel((u32)(unsigned long)THIS_MODULE->mem[MOD_TEXT].base, &wltr[2]);
+	pr_info("wltr: rastro em %08x, base do modulo %08x\n", WLTR_PHYS,
+		readl(&wltr[2]));
+}
+
+/*
  * O nucleo binario acessa o pacote por offset fixo (ABI do kernel 2.6.36
  * Broadcom): ele e o codigo Broadcom trabalham com a imitacao struct wl_pkt
  * (wl_pkt.h, offsets conferidos la); o sk_buff do kernel fica intacto.
@@ -165,6 +227,7 @@ int wl_up(struct wl_info *wl)
 	/* o DMA do 43217 so fica liberado com o radio no ar (ver wl_down) */
 	if (dev_is_pci(wl->hwdev))
 		pci_set_master(to_pci_dev(wl->hwdev));
+	WLTR(wl, TR_UP, 0, jiffies);
 	err = wlc_up(wl->wlc);
 	if (err)
 		return err;
@@ -188,6 +251,7 @@ void wl_down(struct wl_info *wl)
 	 * usado aqui.  O DPC que vier depois ve pub->up == 0 e sai; quem
 	 * desliga de vez (wl_close/remove) mata o tasklet fora do lock.
 	 */
+	WLTR(wl, TR_DOWN, 0, jiffies);
 	wlc_down(wl->wlc);
 	/*
 	 * O 43217 (PCIe) seguia fazendo DMA depois do wlc_down, em buffers ja
@@ -309,14 +373,18 @@ static void wl_timer_cb(struct timer_list *t)
 {
 	struct wl_timer *wt = from_timer(wt, t, timer);
 	struct wl_info *wl = wt->wl;
+	void (*fn)(void *arg);
 
 	WL_LOCK(wl);
+	WLTR(wl, TR_TMR_IN, 0, wt->fn);
 	if (wt->set) {
 		if (wt->periodic)
 			mod_timer(&wt->timer, jiffies + msecs_to_jiffies(wt->ms));
 		else
 			wt->set = false;
-		wt->fn(wt->arg);
+		fn = wt->fn;
+		fn(wt->arg);
+		WLTR(wl, TR_TMR_OUT, 0, fn);
 	}
 	WL_UNLOCK(wl);
 }
@@ -385,6 +453,8 @@ void wl_sendup(struct wl_info *wl, struct wl_if *wlif, void *p, int numpkt)
 	wl_native_skb *skb;
 	void *next;
 
+	WLTR(wl, TR_SENDUP, numpkt, jiffies);
+
 	for (; p; p = next) {
 		next = PKTCLINK(p);
 		PKTSETCLINK(p, NULL);
@@ -440,7 +510,9 @@ static netdev_tx_t wl_start_xmit(wl_native_skb *skb, struct net_device *dev)
 	dev->stats.tx_packets++;
 	dev->stats.tx_bytes += len;
 	/* o nucleo e dono do pacote a partir daqui, enviado ou nao */
+	WLTR(wl, TR_XMIT_IN, 0, len);
 	wlc_sendpkt(wl->wlc, pkt, wlif->wlcif);
+	WLTR(wl, TR_XMIT_OUT, 0, jiffies);
 	WL_UNLOCK(wl);
 	return NETDEV_TX_OK;
 }
@@ -453,7 +525,9 @@ static irqreturn_t wl_isr(int irq, void *dev_id)
 	bool ours, wantdpc = FALSE;
 
 	spin_lock(&wl->isr_lock);
+	WLTR(wl, TR_ISR_IN, 0, jiffies);
 	ours = wlc_isr(wl->wlc, &wantdpc);
+	WLTR(wl, TR_ISR_OUT, ours | wantdpc << 1, jiffies);
 	if (ours && wantdpc)
 		tasklet_schedule(&wl->dpc_tasklet);
 	spin_unlock(&wl->isr_lock);
@@ -477,7 +551,9 @@ static void wl_dpc(struct tasklet_struct *t)
 	}
 
 	wl->dpc_info = 0;
+	WLTR(wl, TR_DPC_IN, 0, jiffies);
 	wl->resched = wlc_dpc(wl->wlc, TRUE, &wl->dpc_info);
+	WLTR(wl, TR_DPC_OUT, wl->resched, jiffies);
 
 	if (!WLPUB_UP(wl->pub))
 		goto done;
@@ -596,7 +672,9 @@ static int wl_siocdevprivate(struct net_device *dev, struct ifreq *ifr,
 
 	mutex_lock(&wl->perimeter);
 	WL_LOCK(wl);
+	WLTR(wl, TR_IOC_IN, ioc.cmd, ioc.len);
 	bcmerr = wlc_ioctl(wl->wlc, ioc.cmd, buf, ioc.len, wlif->wlcif);
+	WLTR(wl, TR_IOC_OUT, ioc.cmd, bcmerr);
 	WL_UNLOCK(wl);
 	mutex_unlock(&wl->perimeter);
 
@@ -749,6 +827,9 @@ void wl_del_if(struct wl_info *wl, struct wl_if *wlif)
 
 static void wl_linux_watchdog(void *ctx)
 {
+	struct wl_info *wl = ctx;
+
+	WLTR(wl, TR_WDOG, 0, jiffies);
 }
 
 static void wl_free(struct wl_info *wl)
@@ -1067,6 +1148,8 @@ static struct bcma_driver wl_bcma_driver = {
 static int __init wl_module_init(void)
 {
 	int err = wlp_init();
+
+	wl_tr_init();
 
 	if (err)
 		return err;
