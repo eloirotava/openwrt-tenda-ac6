@@ -1,12 +1,25 @@
 From: Claude <noreply@anthropic.com>
 Subject: b43: phydump module parameter (debug, core rev 56)
 
+Write "P|R <hex addr>..." or "T <id> <off> <n>" to
+/sys/module/b43/parameters/phydump to print AC-PHY rev 24 / radio 20693
+register and table values on the console (MAC suspended), to diff b43
+against wl on the BCM53573 5 GHz core. Invalid PHY addresses abort the bus,
+so the address list comes from userspace.
 
 diff --git a/drivers/net/wireless/broadcom/b43/main.c b/drivers/net/wireless/broadcom/b43/main.c
-index b3830f9..3f5b8b9 100644
+index b3830f9..6b17420 100644
 --- a/drivers/net/wireless/broadcom/b43/main.c
 +++ b/drivers/net/wireless/broadcom/b43/main.c
-@@ -397,6 +397,7 @@ static struct ieee80211_supported_band b43_band_2ghz_limited = {
+@@ -20,6 +20,7 @@
+ */
+ 
+ #include <linux/delay.h>
++#include <linux/ctype.h>
+ #include <linux/init.h>
+ #include <linux/module.h>
+ #include <linux/if_arp.h>
+@@ -397,6 +398,7 @@ static struct ieee80211_supported_band b43_band_2ghz_limited = {
  
  static void b43_wireless_core_exit(struct b43_wldev *dev);
  static int b43_wireless_core_init(struct b43_wldev *dev);
@@ -14,7 +27,7 @@ index b3830f9..3f5b8b9 100644
  static struct b43_wldev * b43_wireless_core_stop(struct b43_wldev *dev);
  static int b43_wireless_core_start(struct b43_wldev *dev);
  static void b43_op_bss_info_changed(struct ieee80211_hw *hw,
-@@ -4466,6 +4467,8 @@ static int b43_chip_init(struct b43_wldev *dev)
+@@ -4466,6 +4468,8 @@ static int b43_chip_init(struct b43_wldev *dev)
  
  	/* wl's order: right after the initvals (wlc_bmac_init 0x162b14) */
  	b43_bmc_init_rev40(dev);
@@ -23,53 +36,54 @@ index b3830f9..3f5b8b9 100644
  
  	/* Turn the Analog on and initialize the PHY. */
  	phy->ops->switch_analog(dev, 1);
-@@ -7755,6 +7758,76 @@ static struct b43_wl *b43_wireless_init(struct b43_bus_dev *dev)
+@@ -7755,6 +7759,74 @@ static struct b43_wl *b43_wireless_init(struct b43_bus_dev *dev)
   * so a hang never turns into a boot loop. Unit 1 is the second MAC of the
   * same 2x2 PHY and is never attached on its own.
   */
 +/*
-+ * Debug: snapshot of the AC-PHY rev 24 / radio 20693 state, to compare with
-+ * the same dump taken under wl (casca, wl_linux.c phydump). Writing any value
-+ * to /sys/module/b43/parameters/phydump prints, with pr_warn so it reaches
-+ * the serial console: PHY registers 0x000..0xfff ("P"), radio registers
-+ * 0x000..0x3ff ("R") and PHY table 7 (RFSEQ) entries 0..0x3ff ("T7"), 8 values
-+ * per line. Same line format as the wl dump.
++ * Debug: read AC-PHY rev 24 / radio 20693 state on the BCM53573 5 GHz core,
++ * to diff against the same reads under wl (casca). Reading a PHY address
++ * that does not exist on this core is a bus error (external abort), so the
++ * addresses come from userspace, one line per call:
++ *   echo "P 001 002 ..."   PHY registers   -> "PD P <addr> <val>"
++ *   echo "R 001 002 ..."   radio registers -> "PD R <addr> <val>"
++ *   echo "T <id> <off> <n>" PHY table (16 bit) -> "PD T<id> <off> <val>"
++ * to /sys/module/b43/parameters/phydump (hex). Each line is printed with
++ * pr_warn right after its read, so after an abort the last line on the
++ * serial console names the address before the bad one.
 + */
-+static void b43_ac56_phydump(struct b43_wldev *dev)
++static void b43_ac56_phydump(struct b43_wldev *dev, const char *val)
 +{
-+	char line[96];
-+	unsigned int i, j, n;
-+	u16 v[8];
++	char kind = *val;
++	unsigned long a, id, off, n;
++	const char *p = val + 1;
++	char *end;
 +
-+	pr_warn("b43 phydump begin MACCTL %08x\n",
-+		b43_read32(dev, B43_MMIO_MACCTL));
-+	for (i = 0; i < 0x1000; i += 8) {
-+		for (j = 0; j < 8; j++)
-+			v[j] = b43_phy_read(dev, i + j);
-+		n = scnprintf(line, sizeof(line), "PD P %03x", i);
-+		for (j = 0; j < 8; j++)
-+			n += scnprintf(line + n, sizeof(line) - n, " %04x", v[j]);
-+		pr_warn("%s\n", line);
++	if (kind == 'T') {
++		id = simple_strtoul(p, &end, 16);
++		off = simple_strtoul(end, &end, 16);
++		n = simple_strtoul(end, &end, 16);
++		b43_phy_write(dev, 0x0d, id);
++		b43_phy_write(dev, 0x0e, off);
++		for (a = 0; a < n; a++)
++			pr_warn("PD T%lu %03lx %04x\n", id, off + a,
++				b43_phy_read(dev, 0x0f));
++		return;
 +	}
-+	for (i = 0; i < 0x400; i += 8) {
-+		for (j = 0; j < 8; j++)
-+			v[j] = b43_radio_read(dev, i + j);
-+		n = scnprintf(line, sizeof(line), "PD R %03x", i);
-+		for (j = 0; j < 8; j++)
-+			n += scnprintf(line + n, sizeof(line) - n, " %04x", v[j]);
-+		pr_warn("%s\n", line);
++	if (kind != 'P' && kind != 'R')
++		return;
++	for (;;) {
++		while (*p == ' ')
++			p++;
++		if (!isxdigit(*p))
++			break;
++		a = simple_strtoul(p, &end, 16);
++		p = end;
++		if (kind == 'P')
++			pr_warn("PD P %03lx %04x\n", a, b43_phy_read(dev, a));
++		else
++			pr_warn("PD R %03lx %04x\n", a, b43_radio_read(dev, a));
 +	}
-+	b43_phy_write(dev, 0x0d, 7);
-+	b43_phy_write(dev, 0x0e, 0);
-+	for (i = 0; i < 0x400; i += 8) {
-+		for (j = 0; j < 8; j++)
-+			v[j] = b43_phy_read(dev, 0x0f);
-+		n = scnprintf(line, sizeof(line), "PD T7 %03x", i);
-+		for (j = 0; j < 8; j++)
-+			n += scnprintf(line + n, sizeof(line) - n, " %04x", v[j]);
-+		pr_warn("%s\n", line);
-+	}
-+	pr_warn("b43 phydump end\n");
 +}
 +
 +static int b43_phydump_set(const char *val, const struct kernel_param *kp)
@@ -80,13 +94,10 @@ index b3830f9..3f5b8b9 100644
 +		return -ENODEV;
 +	mutex_lock(&dev->wl->mutex);
 +	if (b43_status(dev) >= B43_STAT_INITIALIZED) {
-+		/* PHY/radio access with the MAC running aborts on this core */
 +		b43_mac_suspend(dev);
-+		b43_ac56_phydump(dev);
++		b43_ac56_phydump(dev, val);
 +		b43_mac_enable(dev);
 +	}
-+	else
-+		pr_warn("b43 phydump: core not initialized\n");
 +	mutex_unlock(&dev->wl->mutex);
 +	return 0;
 +}
@@ -95,7 +106,7 @@ index b3830f9..3f5b8b9 100644
 +	.set = b43_phydump_set,
 +};
 +module_param_cb(phydump, &b43_phydump_ops, NULL, 0200);
-+MODULE_PARM_DESC(phydump, "write: dump the rev 56 AC-PHY/20693 registers to the console");
++MODULE_PARM_DESC(phydump, "write \"P|R <hex addr>...\" or \"T <id> <off> <n>\": print rev 56 PHY/radio/table values");
 +
  static int modparam_ac56;
  module_param_named(ac56, modparam_ac56, int, 0444);
