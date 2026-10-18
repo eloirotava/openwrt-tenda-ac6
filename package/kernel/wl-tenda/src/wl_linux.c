@@ -101,6 +101,8 @@ static uint wl_units;
 #define WL_LOCK(wl)	spin_lock_bh(&(wl)->lock)
 #define WL_UNLOCK(wl)	spin_unlock_bh(&(wl)->lock)
 
+static struct wl_info *wl_dump_wl;	/* DIAG phydump: unidade SI_BUS */
+
 struct wl_netpriv {
 	struct wl_if	*wlif;
 };
@@ -909,6 +911,8 @@ static struct wl_info *wl_attach_hw(struct device *hwdev, void *oslpdev,
 	 */
 	if (!wl_dma_dev || bustype == SI_BUS)
 		wl_dma_dev = dmadev;
+	if (bustype == SI_BUS)
+		wl_dump_wl = wl;
 	wl_units++;
 
 	netdev_info(wl->dev, "Broadcom BCM%04x 802.11 Wireless Controller %s\n",
@@ -1063,6 +1067,77 @@ static struct bcma_driver wl_bcma_driver = {
 	.probe		= wl_bcma_probe,
 	.remove		= wl_bcma_remove,
 };
+
+/*
+ * DIAG: retrato do PHY AC rev 24 / radio 20693 do 5 GHz para comparar com o
+ * b43 (patch 960, mesmo formato): escrever em
+ * /sys/module/wl/parameters/phydump le, com o WL_LOCK, os registradores do
+ * PHY 0x000..0xfff ("P"), do radio 0x000..0x3ff ("R") e a tabela 7 do PHY
+ * (RFSEQ) 0..0x3ff ("T7") pelo acesso indireto do d11 (0x3fc/0x3fe,
+ * 0x3d8/0x3da, tabela por 0x0d/0x0e/0x0f) e imprime fora do lock.
+ */
+#define WLD_NP	0x1000
+#define WLD_NR	0x400
+#define WLD_NT	0x400
+
+static u16 wld_phy(void __iomem *r, u16 a)
+{
+	writew(a, r + 0x3fc);
+	(void)readw(r + 0x3fc);
+	return readw(r + 0x3fe);
+}
+
+static int wl_phydump_set(const char *val, const struct kernel_param *kp)
+{
+	struct wl_info *wl = wl_dump_wl;
+	void __iomem *r;
+	u16 *b;
+	u32 macctl;
+	unsigned int i, j;
+
+	if (!wl || !wl->regsva)
+		return -ENODEV;
+	b = kmalloc_array(WLD_NP + WLD_NR + WLD_NT, sizeof(u16), GFP_KERNEL);
+	if (!b)
+		return -ENOMEM;
+	r = wl->regsva;
+	WL_LOCK(wl);
+	macctl = readl(r + 0x120);
+	for (i = 0; i < WLD_NP; i++)
+		b[i] = wld_phy(r, i);
+	for (i = 0; i < WLD_NR; i++) {
+		writew(i, r + 0x3d8);
+		(void)readw(r + 0x3d8);
+		b[WLD_NP + i] = readw(r + 0x3da);
+	}
+	writew(0x0d, r + 0x3fc);
+	writew(7, r + 0x3fe);
+	writew(0x0e, r + 0x3fc);
+	writew(0, r + 0x3fe);
+	for (i = 0; i < WLD_NT; i++)
+		b[WLD_NP + WLD_NR + i] = wld_phy(r, 0x0f);
+	WL_UNLOCK(wl);
+
+	pr_warn("wl phydump begin MACCTL %08x\n", macctl);
+	for (i = 0; i < WLD_NP + WLD_NR + WLD_NT; i += 8) {
+		const char *k = i < WLD_NP ? "P" : i < WLD_NP + WLD_NR ? "R" : "T7";
+		unsigned int o = i < WLD_NP ? i : i < WLD_NP + WLD_NR ?
+			i - WLD_NP : i - WLD_NP - WLD_NR;
+
+		j = i;
+		pr_warn("PD %s %03x %04x %04x %04x %04x %04x %04x %04x %04x\n",
+			k, o, b[j], b[j + 1], b[j + 2], b[j + 3], b[j + 4],
+			b[j + 5], b[j + 6], b[j + 7]);
+	}
+	pr_warn("wl phydump end\n");
+	kfree(b);
+	return 0;
+}
+
+static const struct kernel_param_ops wl_phydump_ops = {
+	.set = wl_phydump_set,
+};
+module_param_cb(phydump, &wl_phydump_ops, NULL, 0200);
 
 static int __init wl_module_init(void)
 {
