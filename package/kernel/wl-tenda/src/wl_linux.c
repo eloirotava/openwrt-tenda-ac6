@@ -100,7 +100,7 @@ static uint wl_units;
 #define WLTR_HDR	4		/* magic, idx, base do modulo, boots */
 enum { TR_ISR_IN = 1, TR_ISR_OUT, TR_DPC_IN, TR_DPC_OUT, TR_TMR_IN, TR_TMR_OUT,
 	TR_IOC_IN, TR_IOC_OUT, TR_XMIT_IN, TR_XMIT_OUT, TR_SENDUP, TR_UP, TR_DOWN,
-	TR_WDOG };
+	TR_WDOG, TR_RREG };
 static u32 __iomem *wltr;
 
 static void wl_tr(uint unit, uint ev, u32 a16, u32 a32)
@@ -112,13 +112,20 @@ static void wl_tr(uint unit, uint ev, u32 a16, u32 a32)
 		return;
 	local_irq_save(flags);
 	i = readl(&wltr[1]);
-	writel((unit & 0xff) << 24 | (ev & 0xff) << 16 | (a16 & 0xffff),
+	writel((raw_smp_processor_id() & 0xf) << 28 | (unit & 0xf) << 24 |
+		(ev & 0xff) << 16 | (a16 & 0xffff),
 		&wltr[WLTR_HDR + (i % WLTR_N) * 2]);
 	writel(a32, &wltr[WLTR_HDR + (i % WLTR_N) * 2 + 1]);
 	writel(i + 1, &wltr[1]);
 	local_irq_restore(flags);
 }
 #define WLTR(wl, ev, a16, a32)	wl_tr((wl)->unit, ev, a16, (u32)(a32))
+
+/* chamado por osl_pcie_rreg (brcm-patches/004): endereco de cada leitura */
+void wl_tr_rreg(ulong addr)
+{
+	wl_tr(0xf, TR_RREG, 0, addr);
+}
 
 static void wl_tr_init(void)
 {
@@ -131,12 +138,13 @@ static void wl_tr_init(void)
 		n = readl(&wltr[1]);
 		pr_warn("wltr: boot anterior: %u eventos, base %08x, boots %u\n",
 			n, readl(&wltr[2]), readl(&wltr[3]));
-		for (k = n > 64 ? n - 64 : 0; k < n; k++) {
+		for (k = n > 160 ? n - 160 : 0; k < n; k++) {
 			i = k % WLTR_N;
 			w0 = readl(&wltr[WLTR_HDR + i * 2]);
 			w1 = readl(&wltr[WLTR_HDR + i * 2 + 1]);
-			pr_warn("wltr %u: u%u ev%u a16=%04x a32=%08x\n", k,
-				w0 >> 24, (w0 >> 16) & 0xff, w0 & 0xffff, w1);
+			pr_warn("wltr %u: c%u u%u ev%u a16=%04x a32=%08x\n", k,
+				w0 >> 28, (w0 >> 24) & 0xf, (w0 >> 16) & 0xff,
+				w0 & 0xffff, w1);
 		}
 		writel(readl(&wltr[3]) + 1, &wltr[3]);
 	} else {
@@ -911,6 +919,7 @@ static struct wl_info *wl_attach_hw(struct device *hwdev, void *oslpdev,
 	wl->unit = wl_units;
 	wl->irq = irq;
 	wl->regsva = regs;
+	pr_info("wltr: unit %u regs %08lx\n", wl->unit, (ulong)regs);
 	spin_lock_init(&wl->lock);
 	spin_lock_init(&wl->isr_lock);
 	mutex_init(&wl->perimeter);

@@ -1,0 +1,23 @@
+DIAG: rastro do endereco lido por osl_pcie_rreg (hook na casca).
+
+--- a/shared/linux_osl.c	2026-10-18 06:10:04.180900403 -0300
++++ b/shared/linux_osl.c	2026-10-18 06:10:04.260902336 -0300
+@@ -2253,6 +2253,8 @@
+ /* Linux Kernel: File Operations: end */
+ 
+ #ifdef BCM47XX_CA9
++extern void wl_tr_rreg(ulong addr);
++
+ inline void osl_pcie_rreg(osl_t *osh, ulong addr, void *v, uint size)
+ {
+ 	uint32 flags;
+@@ -2264,6 +2266,9 @@
+ 	if (pci_access && ACP_WAR_ENAB())
+ 		spin_lock_irqsave(&l2x0_reg_lock, flags);
+ 
++	/* DIAG: rastro de leitura de registrador (casca, wl_linux.c) */
++	wl_tr_rreg(addr);
++
+ 	switch (size) {
+ 	case sizeof(uint8):
+ 		*(uint8*)v = readb((volatile uint8*)(addr));
