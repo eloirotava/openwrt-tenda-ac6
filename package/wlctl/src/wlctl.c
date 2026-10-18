@@ -10,7 +10,9 @@
  *   up | down | isup
  *   ap|infra|auth|closed|wsec|wpa_auth|eap <n>
  *   ssid <ssid> | chanspec <ch>[l|u|/80] | country <cc>
- *   txpwr1 -o -d <dBm> | <iovar inteiro> <n> (ex.: pktc 0, amsdu 0)
+ *   txpwr1 -o -d <dBm> | <iovar inteiro> <n> (ex.: pktc 0, mbss 1)
+ *   ssid -C <n> <ssid>         cria/renomeia o BSS extra n (netdev wlX.n)
+ *   bss -C <n> up|down         liga/desliga o BSS extra n
  */
 #include <stdio.h>
 #include <stdlib.h>
@@ -149,7 +151,27 @@ int main(int argc, char **argv)
 	cmd = argv[3];
 	arg = argc > 4 ? argv[4] : NULL;
 
-	if (!strcmp(cmd, "up") || !strcmp(cmd, "down")) {
+	if ((!strcmp(cmd, "ssid") || !strcmp(cmd, "bss")) && arg && !strcmp(arg, "-C")) {
+		int32_t idx;
+
+		if (argc < 7)
+			return usage();
+		idx = atoi(argv[5]);
+		if (!strcmp(cmd, "ssid")) {
+			/* "bsscfg:ssid\0" + indice + wlc_ssid_t: cria o bsscfg */
+			struct { int32_t idx; uint32_t len; char ssid[32]; } b = { .idx = idx };
+
+			b.len = strlen(argv[6]) > 32 ? 32 : strlen(argv[6]);
+			memcpy(b.ssid, argv[6], b.len);
+			ret = set_var("bsscfg:ssid", &b, sizeof(b));
+		} else {
+			/* "bss" leva {indice, valor} no dado, SEM o prefixo bsscfg:
+			 * (com ele o driver responde BCME_BUFTOOSHORT) */
+			int32_t b[2] = { idx, !strcmp(argv[6], "up") };
+
+			ret = set_var("bss", b, sizeof(b));
+		}
+	} else if (!strcmp(cmd, "up") || !strcmp(cmd, "down")) {
 		v = 0;
 		ret = wl_ioctl(!strcmp(cmd, "up") ? WLC_UP : WLC_DOWN, &v, sizeof(v), 1);
 	} else if (!strcmp(cmd, "isup")) {
