@@ -161,6 +161,8 @@ jobs:
           M=$(dirname $(find package feeds -path '*kernel/mac80211/Makefile' | head -1))
           git checkout -- $M/patches $M/broadcom.mk
           git clean -fdx $M/patches
+          # so o do 2.4 GHz: tabela de ganho ePA/PMU do BCM43217 do AC6
+          cp -v ../patches/mac80211/950-b43-bcm43217-2g-epa.patch $M/patches/brcm/
           if false && ls ../patches/mac80211/*.patch >/dev/null 2>&1; then
             M=$(dirname $(find package feeds -path '*kernel/mac80211/Makefile' | head -1))
             cp -v ../patches/mac80211/*.patch "$M/patches/brcm/"
