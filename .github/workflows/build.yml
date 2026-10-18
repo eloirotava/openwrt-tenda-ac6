@@ -106,18 +106,8 @@ jobs:
             sed -i "s/^CONFIG_$o=y$/# CONFIG_$o is not set/" $K
           done
           grep -nE "BRCMNAND|QSPI|I2C_BCM|USB_SUPPORT|BCMA_HOST_PCI\b" $K
-          # caca aos resets silenciosos (watchdog sem oops): lock pego duas
-          # vezes, CPU presa e tarefa travada viram panic com backtrace na serial
-          cat >> $K <<-EOT
-          CONFIG_LOCKUP_DETECTOR=y
-          CONFIG_SOFTLOCKUP_DETECTOR=y
-          # CONFIG_SOFTLOCKUP_DETECTOR_INTR_STORM is not set
-          CONFIG_BOOTPARAM_SOFTLOCKUP_PANIC=y
-          CONFIG_DETECT_HUNG_TASK=y
-          CONFIG_BOOTPARAM_HUNG_TASK_PANIC=y
-          CONFIG_WQ_WATCHDOG=y
-          CONFIG_DEBUG_SPINLOCK=y
-          EOT
+          # (detectores de lockup tirados: nunca pegaram nada e a imagem
+          # com b43 nao cabia; o rastro do wl em RAM reservada fica)
           # 3 LANs + WAN (o padrao do bcm53xx assume lan1..lan4)
           N=$T/base-files/etc/board.d/02_network
           sed -i 's/^\tphicomm,k3)$/\tphicomm,k3 | \\\n\ttenda,ac6-v1)/' $N
