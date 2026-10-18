@@ -9,6 +9,7 @@
  * wl.ko (wl_abi.h).  O nucleo so ve wl_info/wl_if como ponteiros opacos.
  */
 
+#include <linux/vmalloc.h>
 #include <linux/module.h>
 #include <linux/pci.h>
 #include <linux/bcma/bcma.h>
@@ -100,7 +101,7 @@ static uint wl_units;
 #define WLTR_HDR	4		/* magic, idx, base do modulo, boots */
 enum { TR_ISR_IN = 1, TR_ISR_OUT, TR_DPC_IN, TR_DPC_OUT, TR_TMR_IN, TR_TMR_OUT,
 	TR_IOC_IN, TR_IOC_OUT, TR_XMIT_IN, TR_XMIT_OUT, TR_SENDUP, TR_UP, TR_DOWN,
-	TR_WDOG, TR_RREG };
+	TR_WDOG, TR_RREG, TR_RVAL };
 static u32 __iomem *wltr;
 
 static void wl_tr(uint unit, uint ev, u32 a16, u32 a32)
@@ -121,11 +122,23 @@ static void wl_tr(uint unit, uint ev, u32 a16, u32 a32)
 }
 #define WLTR(wl, ev, a16, a32)	wl_tr((wl)->unit, ev, a16, (u32)(a32))
 
-/* chamado por osl_pcie_rreg (brcm-patches/004): endereco de cada leitura */
+/*
+ * chamados por osl_pcie_rreg (brcm-patches/004): endereco fisico de cada
+ * leitura antes dela (a16 = offset na pagina) e o valor lido depois
+ */
 void wl_tr_rreg(ulong addr);
+void wl_tr_rval(u32 val);
 void wl_tr_rreg(ulong addr)
 {
-	wl_tr(0xf, TR_RREG, 0, addr);
+	ulong pfn = is_vmalloc_addr((void *)addr) ?
+		vmalloc_to_pfn((void *)addr) : 0;
+
+	wl_tr(0xf, TR_RREG, addr & 0xfff, pfn << PAGE_SHIFT | (addr & 0xfff));
+}
+
+void wl_tr_rval(u32 val)
+{
+	wl_tr(0xf, TR_RVAL, 0, val);
 }
 
 static void wl_tr_init(void)
@@ -139,7 +152,7 @@ static void wl_tr_init(void)
 		n = readl(&wltr[1]);
 		pr_warn("wltr: boot anterior: %u eventos, base %08x, boots %u\n",
 			n, readl(&wltr[2]), readl(&wltr[3]));
-		for (k = n > 160 ? n - 160 : 0; k < n; k++) {
+		for (k = n > 300 ? n - 300 : 0; k < n; k++) {
 			i = k % WLTR_N;
 			w0 = readl(&wltr[WLTR_HDR + i * 2]);
 			w1 = readl(&wltr[WLTR_HDR + i * 2 + 1]);
