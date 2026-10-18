@@ -9,6 +9,7 @@
  * wl.ko (wl_abi.h).  O nucleo so ve wl_info/wl_if como ponteiros opacos.
  */
 
+#include <linux/delay.h>
 #include <linux/module.h>
 #include <linux/pci.h>
 #include <linux/bcma/bcma.h>
@@ -1103,6 +1104,14 @@ static int wl_phydump_set(const char *val, const struct kernel_param *kp)
 	r = wl->regsva;
 	WL_LOCK(wl);
 	macctl = readl(r + 0x120);
+	/*
+	 * acesso a PHY/radio com o MAC rodando da external abort neste core
+	 * (o wl faz wlc_phyreg_enter): suspende o MAC (MCTL_EN_MAC) e espera
+	 * MI_MACSSPNDD em macintstatus, como wlc_bmac_suspend_mac_and_wait
+	 */
+	writel(macctl & ~1u, r + 0x120);
+	for (j = 0; j < 10000 && !(readl(r + 0x128) & 1); j++)
+		udelay(1);
 	for (i = 0; i < WLD_NP; i++)
 		b[i] = wld_phy(r, i);
 	for (i = 0; i < WLD_NR; i++) {
@@ -1116,9 +1125,12 @@ static int wl_phydump_set(const char *val, const struct kernel_param *kp)
 	writew(0, r + 0x3fe);
 	for (i = 0; i < WLD_NT; i++)
 		b[WLD_NP + WLD_NR + i] = wld_phy(r, 0x0f);
+	writel(1, r + 0x128);		/* ack MI_MACSSPNDD */
+	writel(macctl, r + 0x120);
 	WL_UNLOCK(wl);
 
-	pr_warn("wl phydump begin MACCTL %08x\n", macctl);
+	pr_warn("wl phydump begin MACCTL %08x suspend %s\n", macctl,
+		j < 10000 ? "ok" : "TIMEOUT");
 	for (i = 0; i < WLD_NP + WLD_NR + WLD_NT; i += 8) {
 		const char *k = i < WLD_NP ? "P" : i < WLD_NP + WLD_NR ? "R" : "T7";
 		unsigned int o = i < WLD_NP ? i : i < WLD_NP + WLD_NR ?
