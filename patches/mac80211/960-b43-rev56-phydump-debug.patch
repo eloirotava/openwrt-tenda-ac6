@@ -1,0 +1,101 @@
+From: Claude <noreply@anthropic.com>
+Subject: b43: phydump module parameter (debug, core rev 56)
+
+Writing /sys/module/b43/parameters/phydump prints the AC-PHY rev 24 /
+radio 20693 registers and PHY table 7 to the console, in the same format
+as the wl casca dump, to diff b43 against wl on the BCM53573 5 GHz core.
+
+diff --git a/drivers/net/wireless/broadcom/b43/main.c b/drivers/net/wireless/broadcom/b43/main.c
+index b3830f9..706509c 100644
+--- a/drivers/net/wireless/broadcom/b43/main.c
++++ b/drivers/net/wireless/broadcom/b43/main.c
+@@ -397,6 +397,7 @@ static struct ieee80211_supported_band b43_band_2ghz_limited = {
+ 
+ static void b43_wireless_core_exit(struct b43_wldev *dev);
+ static int b43_wireless_core_init(struct b43_wldev *dev);
++static struct b43_wldev *b43_ac56_dumpdev;	/* phydump (debug) */
+ static struct b43_wldev * b43_wireless_core_stop(struct b43_wldev *dev);
+ static int b43_wireless_core_start(struct b43_wldev *dev);
+ static void b43_op_bss_info_changed(struct ieee80211_hw *hw,
+@@ -4466,6 +4467,8 @@ static int b43_chip_init(struct b43_wldev *dev)
+ 
+ 	/* wl's order: right after the initvals (wlc_bmac_init 0x162b14) */
+ 	b43_bmc_init_rev40(dev);
++	if (dev->dev->core_rev == 56)
++		b43_ac56_dumpdev = dev;
+ 
+ 	/* Turn the Analog on and initialize the PHY. */
+ 	phy->ops->switch_analog(dev, 1);
+@@ -7755,6 +7758,72 @@ static struct b43_wl *b43_wireless_init(struct b43_bus_dev *dev)
+  * so a hang never turns into a boot loop. Unit 1 is the second MAC of the
+  * same 2x2 PHY and is never attached on its own.
+  */
++/*
++ * Debug: snapshot of the AC-PHY rev 24 / radio 20693 state, to compare with
++ * the same dump taken under wl (casca, wl_linux.c phydump). Writing any value
++ * to /sys/module/b43/parameters/phydump prints, with pr_warn so it reaches
++ * the serial console: PHY registers 0x000..0xfff ("P"), radio registers
++ * 0x000..0x3ff ("R") and PHY table 7 (RFSEQ) entries 0..0x3ff ("T7"), 8 values
++ * per line. Same line format as the wl dump.
++ */
++static void b43_ac56_phydump(struct b43_wldev *dev)
++{
++	char line[96];
++	unsigned int i, j, n;
++	u16 v[8];
++
++	pr_warn("b43 phydump begin MACCTL %08x\n",
++		b43_read32(dev, B43_MMIO_MACCTL));
++	for (i = 0; i < 0x1000; i += 8) {
++		for (j = 0; j < 8; j++)
++			v[j] = b43_phy_read(dev, i + j);
++		n = scnprintf(line, sizeof(line), "PD P %03x", i);
++		for (j = 0; j < 8; j++)
++			n += scnprintf(line + n, sizeof(line) - n, " %04x", v[j]);
++		pr_warn("%s\n", line);
++	}
++	for (i = 0; i < 0x400; i += 8) {
++		for (j = 0; j < 8; j++)
++			v[j] = b43_radio_read(dev, i + j);
++		n = scnprintf(line, sizeof(line), "PD R %03x", i);
++		for (j = 0; j < 8; j++)
++			n += scnprintf(line + n, sizeof(line) - n, " %04x", v[j]);
++		pr_warn("%s\n", line);
++	}
++	b43_phy_write(dev, 0x0d, 7);
++	b43_phy_write(dev, 0x0e, 0);
++	for (i = 0; i < 0x400; i += 8) {
++		for (j = 0; j < 8; j++)
++			v[j] = b43_phy_read(dev, 0x0f);
++		n = scnprintf(line, sizeof(line), "PD T7 %03x", i);
++		for (j = 0; j < 8; j++)
++			n += scnprintf(line + n, sizeof(line) - n, " %04x", v[j]);
++		pr_warn("%s\n", line);
++	}
++	pr_warn("b43 phydump end\n");
++}
++
++static int b43_phydump_set(const char *val, const struct kernel_param *kp)
++{
++	struct b43_wldev *dev = b43_ac56_dumpdev;
++
++	if (!dev)
++		return -ENODEV;
++	mutex_lock(&dev->wl->mutex);
++	if (b43_status(dev) >= B43_STAT_INITIALIZED)
++		b43_ac56_phydump(dev);
++	else
++		pr_warn("b43 phydump: core not initialized\n");
++	mutex_unlock(&dev->wl->mutex);
++	return 0;
++}
++
++static const struct kernel_param_ops b43_phydump_ops = {
++	.set = b43_phydump_set,
++};
++module_param_cb(phydump, &b43_phydump_ops, NULL, 0200);
++MODULE_PARM_DESC(phydump, "write: dump the rev 56 AC-PHY/20693 registers to the console");
++
+ static int modparam_ac56;
+ module_param_named(ac56, modparam_ac56, int, 0444);
+ MODULE_PARM_DESC(ac56, "BCM53573 d11 rev 56 (5 GHz): attach (port in progress)");
