@@ -156,7 +156,11 @@ jobs:
           cd src
           ./scripts/feeds update -a >/dev/null
           ./scripts/feeds install -a >/dev/null
-          # patches AC-PHY do b43 so para o 5 GHz no b43 (aqui o 5 GHz e do wl)
+          # patches AC-PHY do b43 so para o 5 GHz no b43 (aqui o 5 GHz e do wl);
+          # tira os que ficaram na arvore em cache
+          M=$(dirname $(find package feeds -path '*kernel/mac80211/Makefile' | head -1))
+          rm -fv $M/patches/brcm/880-*.patch
+          sed -i '/B43_PHY_AC/d' $M/broadcom.mk
           if false && ls ../patches/mac80211/*.patch >/dev/null 2>&1; then
             M=$(dirname $(find package feeds -path '*kernel/mac80211/Makefile' | head -1))
             cp -v ../patches/mac80211/*.patch "$M/patches/brcm/"
