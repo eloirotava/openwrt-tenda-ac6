@@ -70,6 +70,9 @@ struct wl_info {
 	struct net_device	*dev;		/* interface primaria */
 	struct wl_if		*iflist;
 	struct wl_timer		*timers;
+	spinlock_t		lock;
+	spinlock_t		isr_lock;
+	struct mutex		perimeter;
 	void __iomem		*regsva;
 	void			*objr;		/* registro de objetos do nucleo */
 	struct wl_info		**wl_list;	/* OBJR_WL_LIST */
@@ -91,18 +94,12 @@ static uint wl_units;
  */
 
 /*
- * Um lock so para todas as instancias (2.4 PCIe e 5 GHz do SoC): o nucleo
- * tem estado global compartilhado entre os radios e, com um lock por
- * instancia, o DPC/ioctl de um rodando junto com o outro travava o SoC
- * (reset pelo watchdog, sem oops) quando os dois eram configurados ao mesmo
- * tempo.  CPU de um nucleo: nao custa paralelismo.
+ * Um lock por instancia.  Um lock global para os dois radios travava o SoC
+ * (reset pelo watchdog, sem oops); o que de fato precisa ser serializado e a
+ * reconfiguracao dos radios, feita pelo handler do netifd com os dois em down.
  */
-static DEFINE_SPINLOCK(wl_core_lock);		/* WL_LOCK */
-static DEFINE_SPINLOCK(wl_isr_lock);		/* WL_ISRLOCK */
-static DEFINE_MUTEX(wl_perimeter);		/* ioctls que dormem */
-
-#define WL_LOCK(wl)	do { (void)(wl); spin_lock_bh(&wl_core_lock); } while (0)
-#define WL_UNLOCK(wl)	do { (void)(wl); spin_unlock_bh(&wl_core_lock); } while (0)
+#define WL_LOCK(wl)	spin_lock_bh(&(wl)->lock)
+#define WL_UNLOCK(wl)	spin_unlock_bh(&(wl)->lock)
 
 struct wl_netpriv {
 	struct wl_if	*wlif;
@@ -132,9 +129,9 @@ void wl_intrson(struct wl_info *wl)
 {
 	unsigned long flags;
 
-	spin_lock_irqsave(&wl_isr_lock, flags);
+	spin_lock_irqsave(&wl->isr_lock, flags);
 	wlc_intrson(wl->wlc);
-	spin_unlock_irqrestore(&wl_isr_lock, flags);
+	spin_unlock_irqrestore(&wl->isr_lock, flags);
 }
 
 uint32 wl_intrsoff(struct wl_info *wl)
@@ -142,9 +139,9 @@ uint32 wl_intrsoff(struct wl_info *wl)
 	unsigned long flags;
 	uint32 status;
 
-	spin_lock_irqsave(&wl_isr_lock, flags);
+	spin_lock_irqsave(&wl->isr_lock, flags);
 	status = wlc_intrsoff(wl->wlc);
-	spin_unlock_irqrestore(&wl_isr_lock, flags);
+	spin_unlock_irqrestore(&wl->isr_lock, flags);
 	return status;
 }
 
@@ -152,9 +149,9 @@ void wl_intrsrestore(struct wl_info *wl, uint32 macintmask)
 {
 	unsigned long flags;
 
-	spin_lock_irqsave(&wl_isr_lock, flags);
+	spin_lock_irqsave(&wl->isr_lock, flags);
 	wlc_intrsrestore(wl->wlc, macintmask);
-	spin_unlock_irqrestore(&wl_isr_lock, flags);
+	spin_unlock_irqrestore(&wl->isr_lock, flags);
 }
 
 int wl_up(struct wl_info *wl)
@@ -444,11 +441,11 @@ static irqreturn_t wl_isr(int irq, void *dev_id)
 	struct wl_info *wl = dev_id;
 	bool ours, wantdpc = FALSE;
 
-	spin_lock(&wl_isr_lock);
+	spin_lock(&wl->isr_lock);
 	ours = wlc_isr(wl->wlc, &wantdpc);
 	if (ours && wantdpc)
 		tasklet_schedule(&wl->dpc_tasklet);
-	spin_unlock(&wl_isr_lock);
+	spin_unlock(&wl->isr_lock);
 
 	return IRQ_RETVAL(ours);
 }
@@ -463,9 +460,9 @@ static void wl_dpc(struct tasklet_struct *t)
 		goto done;
 
 	if (wl->resched) {
-		spin_lock_irqsave(&wl_isr_lock, flags);
+		spin_lock_irqsave(&wl->isr_lock, flags);
 		wlc_intrsupd(wl->wlc);
-		spin_unlock_irqrestore(&wl_isr_lock, flags);
+		spin_unlock_irqrestore(&wl->isr_lock, flags);
 	}
 
 	wl->dpc_info = 0;
@@ -477,9 +474,9 @@ static void wl_dpc(struct tasklet_struct *t)
 	if (wl->resched) {
 		tasklet_schedule(&wl->dpc_tasklet);
 	} else {
-		spin_lock_irqsave(&wl_isr_lock, flags);
+		spin_lock_irqsave(&wl->isr_lock, flags);
 		wlc_intrson(wl->wlc);
-		spin_unlock_irqrestore(&wl_isr_lock, flags);
+		spin_unlock_irqrestore(&wl->isr_lock, flags);
 	}
 done:
 	WL_UNLOCK(wl);
@@ -586,11 +583,11 @@ static int wl_siocdevprivate(struct net_device *dev, struct ifreq *ifr,
 		}
 	}
 
-	mutex_lock(&wl_perimeter);
+	mutex_lock(&wl->perimeter);
 	WL_LOCK(wl);
 	bcmerr = wlc_ioctl(wl->wlc, ioc.cmd, buf, ioc.len, wlif->wlcif);
 	WL_UNLOCK(wl);
-	mutex_unlock(&wl_perimeter);
+	mutex_unlock(&wl->perimeter);
 
 	if (buf) {
 		if (copy_to_user((void __user *)ioc.buf, buf, ioc.len) && !bcmerr)
@@ -822,6 +819,9 @@ static struct wl_info *wl_attach_hw(struct device *hwdev, void *oslpdev,
 	wl->unit = wl_units;
 	wl->irq = irq;
 	wl->regsva = regs;
+	spin_lock_init(&wl->lock);
+	spin_lock_init(&wl->isr_lock);
+	mutex_init(&wl->perimeter);
 	tasklet_setup(&wl->dpc_tasklet, wl_dpc);
 
 	ret = -ENOMEM;
