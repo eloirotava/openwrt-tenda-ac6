@@ -115,14 +115,23 @@ wl_native_skb *wlp_to_native(struct wl_pkt *p)
 	return skb;
 }
 
-/* osl_alloc_skb(): buffer vazio, como dev_alloc_skb() */
+/*
+ * osl_alloc_skb(): buffer vazio.  Nao usa dev_alloc_skb(): no 6.x ele corta
+ * buffers de ~2 KB de paginas de 32 KB (page_frag) que so voltam quando
+ * TODOS os pedacos saem.  O anel de RX do wl (500 buffers sempre postados,
+ * renovados o tempo todo) acabava prendendo uma pagina de 32 KB por buffer
+ * (ate ~16 MB por radio): a memoria do Tenda (64 MB) secava e o SoC
+ * travava sem oops.  alloc_skb() usa kmalloc: cada buffer volta inteiro.
+ */
 struct wl_pkt *wlp_dev_alloc(unsigned int len)
 {
-	wl_native_skb *skb = dev_alloc_skb(len);
+	wl_native_skb *skb = alloc_skb(len + NET_SKB_PAD, GFP_ATOMIC);
 	struct wl_pkt *p;
 
 	if (!skb)
 		return NULL;
+	/* mesma folga de cabecalho que o dev_alloc_skb() dava */
+	skb_reserve(skb, NET_SKB_PAD);
 	p = wlp_wrap(skb);
 	if (!p)
 		dev_kfree_skb_any(skb);
