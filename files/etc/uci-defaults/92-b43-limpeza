@@ -1,0 +1,11 @@
+#!/bin/sh
+# radios do wl (type broadcom) das imagens com a casca: o driver saiu, o
+# b43 cria radios mac80211 (wifi config)
+for s in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)\.type='broadcom'$/\1/p"); do
+	for i in $(uci -q show wireless | sed -n "s/^wireless\.\([^.=]*\)\.device='$s'$/\1/p"); do
+		uci delete wireless.$i
+	done
+	uci delete wireless.$s
+done
+uci commit wireless
+exit 0

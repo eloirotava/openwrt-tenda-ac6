@@ -4,17 +4,15 @@ CONFIG_TARGET_bcm53xx_generic_DEVICE_tenda_ac6-v1=y
 # initramfs para o primeiro boot so em RAM pelo CFE
 CONFIG_TARGET_ROOTFS_INITRAMFS=y
 CONFIG_TARGET_INITRAMFS_COMPRESSION_LZMA=y
-# wifi: wl de fabrica numa casca (package/kernel/wl-tenda) nos dois radios;
-# WPA2 pelo eapd + nas de fabrica (files/usr/lib/tenda, do build.yml)
-CONFIG_PACKAGE_kmod-wl-tenda=y
-# /usr/sbin/wl enxuto para o handler (o wl de fabrica nao cabe)
-CONFIG_PACKAGE_wlctl=y
+# wifi: b43 nos dois radios (5 GHz = d11 rev 56 do SoC, AC-PHY dos
+# patches/mac80211; 2.4 GHz = BCM43217 PCIe); WPA-PSK pelo hostapd-mini
 CONFIG_PACKAGE_wifi-scripts=y
-# 2.4 GHz (BCM43217) no b43 + hostapd-mini (so WPA-PSK); o wl fica so com o 5 GHz
 CONFIG_PACKAGE_kmod-b43=y
 CONFIG_PACKAGE_hostapd-mini=y
 # CONFIG_PACKAGE_wpad-basic-mbedtls is not set
-# so o ucode do 43217 (d11 rev 30, N-PHY): flash de 8 MB
+CONFIG_PACKAGE_iw=y
+# do pacote so o ucode rev 30 N-PHY; o rev 56 (e o 30 do wl 9.10) vem
+# do wl.ko de fabrica no build.yml
 CONFIG_B43_FW_SQUASH=y
 CONFIG_B43_FW_SQUASH_COREREVS="30"
 CONFIG_B43_FW_SQUASH_PHYTYPES="N"
@@ -27,7 +25,7 @@ CONFIG_B43_FW_SQUASH_PHYTYPES="N"
 # CONFIG_PACKAGE_uhttpd is not set
 # CONFIG_PACKAGE_libiwinfo is not set
 # CONFIG_PACKAGE_iwinfo is not set
-# 8 MB de flash para o wl (~1,1 MB) + userland de fabrica: o AC6 continua
+# 8 MB de flash: o AC6 continua
 # roteador completo (dnsmasq, odhcpd, firewall, offload), sem PPPoE (WAN por
 # DHCP/IP fixo) e sem ferramentas de imagem de outros modelos
 # CONFIG_PACKAGE_ppp is not set

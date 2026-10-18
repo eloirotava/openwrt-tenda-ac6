@@ -5,10 +5,10 @@ on:
     paths:
       - 'dts/**'
       - 'patches/**'
-      - '!patches/mac80211/**'
       - 'device.mk'
       - 'config.seed'
       - 'files/**'
+      - 'tools/wlfw.py'
       - '.github/workflows/build.yml'
   workflow_dispatch:
 
@@ -54,50 +54,25 @@ jobs:
           # arquivos extras na imagem (uci-defaults etc.)
           cp -rv files src/files
 
-          # wl: casca + nucleo de fabrica (package/kernel/wl-tenda).  Os binarios
-          # Broadcom/Tenda nao vao para o git: vem da release privada stock-wl
-          P=package/kernel/wl-tenda
-          ./scripts/fetch-brcm.sh $P/src/brcm
+          # b43 nos dois radios.  Ucode do d11 rev 56 (5 GHz do SoC) e do rev 30
+          # (BCM43217) tirado do wl.ko de fabrica (release privada stock-wl,
+          # fora do git); o pacote de firmware do b43 nao tem o rev 56
           gh release download stock-wl -R ${{ github.repository }} -p wl.ko -O stock-wl.ko
-          gh release download stock-wl -R ${{ github.repository }} -p stock-userland.tgz
-          sha256sum -c - <<-EOT
-          807907f25bae036f16e284b501793df634a74fc59d524abcc3de55117212baae  stock-wl.ko
-          e8faf050a3df044aa7dcd0f5c00b76a2bfe75d6c521e6d5ff03d3b8c4dc948c1  stock-userland.tgz
-          EOT
-          mkdir -p $P/src/core
-          CROSS_COMPILE=arm-linux-gnueabi- ./scripts/prep-core.sh stock-wl.ko $P/src/core/wl_core.o
-          mkdir -p src/package/kernel/wl-tenda
-          cp -r $P/Makefile $P/src src/package/kernel/wl-tenda/
-          # /usr/sbin/wl enxuto (package/wlctl) no lugar do wl de fabrica
-          cp -r package/wlctl src/package/utils/
-
-          # eapd, nas, wl e libs uClibc de fabrica + libnvram.so de arquivo texto
-          # (/tmp/nvram.txt); a libc.so.0 do stub e so para o NEEDED
-          U=src/files/usr/lib/tenda
-          mkdir -p $U
-          tar -xzf stock-userland.tgz -C $U
-          # o wl de fabrica (750 KB) nao cabe: o handler usa o wlctl
-          rm $U/wl
-          # clang + ld do binutils ARM (o gcc-arm-linux-gnueabi do Ubuntu briga
-          # com o gcc-multilib); o shim so usa <stddef.h>
-          CL="clang --target=arm-linux-gnueabi -march=armv7-a -mfloat-abi=soft -fPIC -O2 -Wall"
-          echo 'void __stub(void){}' > stub.c
-          $CL -c stub.c -o stub.o
-          arm-linux-gnueabi-ld -shared -soname libc.so.0 -o libc.so.0 stub.o
-          $CL -c $P/nvram-shim/nvram.c -o nvram.o
-          arm-linux-gnueabi-ld -shared -soname libnvram.so -o $U/libnvram.so nvram.o \
-            --no-as-needed ./libc.so.0
-          arm-linux-gnueabi-readelf -d $U/libnvram.so | grep -E 'NEEDED|SONAME'
-          chmod 755 $U/eapd $U/nas src/files/etc/init.d/wl-tenda \
-            src/files/lib/netifd/wireless/broadcom.sh
-          ls -la $U src/files/lib/ld-uClibc.so.0
+          echo "807907f25bae036f16e284b501793df634a74fc59d524abcc3de55117212baae  stock-wl.ko" | sha256sum -c -
+          F=src/files/lib/firmware/b43
+          mkdir -p $F
+          python3 tools/wlfw.py stock-wl.ko $F \
+            u:d11ucode56:ucode56.fw i:d11ac24initvals56:ac24initvals56.fw \
+            i:d11ac24bsinitvals56:ac24bsinitvals56.fw \
+            i:d11ac24initvals56core1:ac24initvals56core1.fw \
+            u:d11ucode30_mimo:ucode30_mimo.fw
+          ls -la $F
           # perfil logo depois do tenda_ac9
           awk -v add="$(cat device.mk)" '{print} /^TARGET_DEVICES \+= tenda_ac9$/{print add}' \
             $T/image/Makefile > mk && mv mk $T/image/Makefile
           grep -n -A10 'Device/tenda_ac6-v1' $T/image/Makefile
           # kernel: tira do alvo generico o que o AC6 nao tem (flash SPI pelo
-          # bcma_sflash; sem NAND, QSPI, I2C, USB, SoC Stingray).  A ponte
-          # bcma-pci fica: o 43217 (2.4 GHz) e do b43.  Flash de 8 MB
+          # bcma_sflash; sem NAND, QSPI, I2C, USB, SoC Stingray).  Flash de 8 MB
           K=$T/config-6.12
           for o in MTD_NAND_BRCMNAND MTD_NAND_BRCMNAND_IPROC MTD_RAW_NAND \
                    SPI_BCM_QSPI I2C_BCM_IPROC I2C_SLAVE PHY_BCM_SR_USB \
@@ -106,8 +81,6 @@ jobs:
             sed -i "s/^CONFIG_$o=y$/# CONFIG_$o is not set/" $K
           done
           grep -nE "BRCMNAND|QSPI|I2C_BCM|USB_SUPPORT|BCMA_HOST_PCI\b" $K
-          # (detectores de lockup tirados: nunca pegaram nada e a imagem
-          # com b43 nao cabia; o rastro do wl em RAM reservada fica)
           # 3 LANs + WAN (o padrao do bcm53xx assume lan1..lan4)
           N=$T/base-files/etc/board.d/02_network
           sed -i 's/^\tphicomm,k3)$/\tphicomm,k3 | \\\n\ttenda,ac6-v1)/' $N
@@ -146,40 +119,25 @@ jobs:
           cd src
           ./scripts/feeds update -a >/dev/null
           ./scripts/feeds install -a >/dev/null
-          # patches AC-PHY do b43 so para o 5 GHz no b43 (aqui o 5 GHz e do wl);
-          # tira os que ficaram na arvore em cache
+          # patches do b43 (AC-PHY / d11 rev 56 do 5 GHz, ePA do 43217): a
+          # arvore em cache pode ter versoes velhas, parte da original
           M=$(dirname $(find package feeds -path '*kernel/mac80211/Makefile' | head -1))
           git checkout -- $M/patches $M/broadcom.mk
           git clean -fdx $M/patches
-          # so o do 2.4 GHz: tabela de ganho ePA/PMU do BCM43217 do AC6
-          cp -v ../patches/mac80211/950-b43-bcm43217-2g-epa.patch $M/patches/brcm/
-          if false && ls ../patches/mac80211/*.patch >/dev/null 2>&1; then
-            M=$(dirname $(find package feeds -path '*kernel/mac80211/Makefile' | head -1))
-            cp -v ../patches/mac80211/*.patch "$M/patches/brcm/"
-            # AC-PHY no b43 (5 GHz do BCM53573); bool: =y
-            sed -i 's/^config-\$(call config_package,b43) += B43$/&\nconfig-$(if $(call config_package,b43),y) += B43_PHY_AC/' $M/broadcom.mk
-            grep -n 'B43_PHY_AC' $M/broadcom.mk
-          fi
+          cp -v ../patches/mac80211/*.patch $M/patches/brcm/
+          # AC-PHY no b43 (5 GHz do BCM53573); bool: =y
+          sed -i 's/^config-\$(call config_package,b43) += B43$/&\nconfig-$(if $(call config_package,b43),y) += B43_PHY_AC/' $M/broadcom.mk
+          grep -n 'B43_PHY_AC' $M/broadcom.mk
           # dependencia circular no Kconfig (weechat) derruba rpcd -> luci-base
           ./scripts/feeds uninstall luci-app-weechat
-          # libiwinfo com o backend wl (ioctls do wl, sem wext); htmode,
-          # center_chan1 e survey devolvem algo (o rpcd chama sem checar NULL);
-          # release acima do oficial para o apk nao trocar a lib
-          I=package/network/utils/iwinfo
-          [ -d $I ] || I=$(readlink -f package/feeds/base/iwinfo)
-          mkdir -p $I/patches
-          cp ../package/iwinfo-wl.patch $I/patches/900-wl-htmode.patch
-          sed -i 's/BACKENDS="nl80211"/BACKENDS="nl80211 wl"/; s/^PKG_RELEASE:=.*/PKG_RELEASE:=92/' $I/Makefile
-          grep -E 'BACKENDS|^PKG_RELEASE' $I/Makefile
           # seed depois dos feeds (o feeds install reescreve o .config)
           cp ../config.seed .config
           make defconfig
           grep -q '^CONFIG_TARGET_bcm53xx_generic_DEVICE_tenda_ac6-v1=y' .config || { echo "falta o perfil"; exit 1; }
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config || { echo "falta initramfs"; exit 1; }
-          for p in kmod-wl-tenda wlctl wifi-scripts; do
+          for p in kmod-b43 hostapd-mini wifi-scripts; do
             grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "falta $p"; exit 1; }
           done
-          grep -q '^CONFIG_PACKAGE_kmod-b43=y' .config || { echo "falta kmod-b43"; exit 1; }
           ! grep -q '^CONFIG_PACKAGE_luci-base=y' .config || { echo "LuCI voltou por dependencia"; exit 1; }
 
       - name: Compila
