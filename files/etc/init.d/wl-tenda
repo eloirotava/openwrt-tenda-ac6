@@ -51,8 +51,22 @@ load_wl() {
 	grep -q '^wl ' /proc/modules || insmod wl || return 1
 }
 
+# logo depois de um sysupgrade o overlay ainda e tmpfs (o jffs2 e formatado
+# em segundo plano): o contador do guard nao persistiria e um wl que trava
+# virava loop de boot.  Carrega so com o overlay em jffs2
+overlay_ok() {
+	grep -q ' /overlay jffs2 ' /proc/mounts
+}
+
 start_service() {
 	config_load wl-tenda
+	if ! overlay_ok; then
+		log "overlay ainda nao e jffs2: wl adiado"
+		procd_open_instance wait_overlay
+		procd_set_param command /bin/sh -c "n=0; while [ \$n -lt 180 ] && ! grep -q ' /overlay jffs2 ' /proc/mounts; do sleep 5; n=\$((n + 5)); done; grep -q ' /overlay jffs2 ' /proc/mounts && /etc/init.d/wl-tenda start"
+		procd_close_instance
+		return 0
+	fi
 	guard_check || return 0
 	load_wl || { log "falha ao carregar o wl"; return 1; }
 	[ -n "$GUARD_ARMED" ] && guard_reset_instance
