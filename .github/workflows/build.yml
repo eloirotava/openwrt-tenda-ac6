@@ -158,22 +158,23 @@ jobs:
           ls -la out
           test -n "$(ls out/*squashfs* 2>/dev/null)"
 
+      - uses: actions/upload-artifact@v4
+        with:
+          name: tenda-ac6-v1
+          path: out/
+
       # SDK desta imagem: os kmods do b43.yml so carregam no kernel dela
       # (o SDK oficial tem outro struct module)
       - name: Release com o SDK
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          SDK=$(ls src/bin/targets/bcm53xx/generic/openwrt-sdk-*.tar.zst)
+          # SDK opcional: se a geracao dele falhar a imagem sai mesmo assim
+          SDK=$(ls src/bin/targets/bcm53xx/generic/openwrt-sdk-*.tar.zst 2>/dev/null || true)
           TAG=tenda-ac6-${{ github.run_number }}
           gh release create "$TAG" -R ${{ github.repository }} --target ${{ github.sha }} \
             -t "OpenWrt 25.12.2 Tenda AC6 ($TAG)" -n "Imagem + SDK do run ${{ github.run_id }}" \
-            out/*squashfs.trx out/*initramfs.trx "$SDK"
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: tenda-ac6-v1
-          path: out/
+            out/*squashfs.trx out/*initramfs.trx $SDK
 
       # o Post do actions/cache salva o toolchain depois deste passo: sem
       # espaco (build_dir/target, bin com o SDK) o tar falhava com "No space
