@@ -122,6 +122,7 @@ static void wl_tr(uint unit, uint ev, u32 a16, u32 a32)
 #define WLTR(wl, ev, a16, a32)	wl_tr((wl)->unit, ev, a16, (u32)(a32))
 
 /* chamado por osl_pcie_rreg (brcm-patches/004): endereco de cada leitura */
+void wl_tr_rreg(ulong addr);
 void wl_tr_rreg(ulong addr)
 {
 	wl_tr(0xf, TR_RREG, 0, addr);
