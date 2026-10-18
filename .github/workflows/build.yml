@@ -179,10 +179,11 @@ jobs:
           make defconfig
           grep -q '^CONFIG_TARGET_bcm53xx_generic_DEVICE_tenda_ac6-v1=y' .config || { echo "falta o perfil"; exit 1; }
           grep -q '^CONFIG_TARGET_ROOTFS_INITRAMFS=y' .config || { echo "falta initramfs"; exit 1; }
-          for p in kmod-wl-tenda wlctl wifi-scripts libiwinfo rpcd rpcd-mod-iwinfo luci-base luci-light; do
+          for p in kmod-wl-tenda wlctl wifi-scripts; do
             grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "falta $p"; exit 1; }
           done
           ! grep -q '^CONFIG_PACKAGE_kmod-b43=y' .config || { echo "b43 ainda na imagem"; exit 1; }
+          ! grep -q '^CONFIG_PACKAGE_luci-base=y' .config || { echo "LuCI voltou por dependencia"; exit 1; }
 
       - name: Compila
         run: |
