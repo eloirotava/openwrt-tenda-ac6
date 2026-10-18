@@ -38,9 +38,14 @@ guard_reset_instance() {
 }
 
 # o 43217 (2.4 GHz, PCIe) e pego pelo bcma-pci-bridge (vira bcma1) antes do
-# wl: solta para o wl_pci_probe.  O 5 GHz e o d11 do SoC (bcma0), sem bridge.
+# wl: por padrao fica com ele (b43); com /etc/wl-tenda.24wl solta para o
+# wl_pci_probe.  O 5 GHz e o d11 do SoC (bcma0), sem bridge.
 load_wl() {
 	local d
+	[ -e /etc/wl-tenda.24wl ] || {
+		grep -q '^wl ' /proc/modules || insmod wl || return 1
+		return 0
+	}
 	for d in /sys/bus/pci/drivers/bcma-pci-bridge/*:*; do
 		[ -e "$d" ] || continue
 		case "$(cat "$d/vendor"):$(cat "$d/device")" in

@@ -96,12 +96,12 @@ jobs:
             $T/image/Makefile > mk && mv mk $T/image/Makefile
           grep -n -A10 'Device/tenda_ac6-v1' $T/image/Makefile
           # kernel: tira do alvo generico o que o AC6 nao tem (flash SPI pelo
-          # bcma_sflash; sem NAND, QSPI, I2C, USB, SoC Stingray) e a ponte
-          # bcma-pci do 43217, que e do wl.  Espaco na flash de 8 MB
+          # bcma_sflash; sem NAND, QSPI, I2C, USB, SoC Stingray).  A ponte
+          # bcma-pci fica: o 43217 (2.4 GHz) e do b43.  Flash de 8 MB
           K=$T/config-6.12
           for o in MTD_NAND_BRCMNAND MTD_NAND_BRCMNAND_IPROC MTD_RAW_NAND \
                    SPI_BCM_QSPI I2C_BCM_IPROC I2C_SLAVE PHY_BCM_SR_USB \
-                   BCM_SR_THERMAL USB_SUPPORT BCMA_HOST_PCI; do
+                   BCM_SR_THERMAL USB_SUPPORT; do
             grep -q "^CONFIG_$o=y" $K || { echo "nao achei CONFIG_$o=y"; exit 1; }
             sed -i "s/^CONFIG_$o=y$/# CONFIG_$o is not set/" $K
           done
@@ -156,7 +156,8 @@ jobs:
           cd src
           ./scripts/feeds update -a >/dev/null
           ./scripts/feeds install -a >/dev/null
-          if ls ../patches/mac80211/*.patch >/dev/null 2>&1; then
+          # patches AC-PHY do b43 so para o 5 GHz no b43 (aqui o 5 GHz e do wl)
+          if false && ls ../patches/mac80211/*.patch >/dev/null 2>&1; then
             M=$(dirname $(find package feeds -path '*kernel/mac80211/Makefile' | head -1))
             cp -v ../patches/mac80211/*.patch "$M/patches/brcm/"
             # AC-PHY no b43 (5 GHz do BCM53573); bool: =y
@@ -182,7 +183,7 @@ jobs:
           for p in kmod-wl-tenda wlctl wifi-scripts; do
             grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "falta $p"; exit 1; }
           done
-          ! grep -q '^CONFIG_PACKAGE_kmod-b43=y' .config || { echo "b43 ainda na imagem"; exit 1; }
+          grep -q '^CONFIG_PACKAGE_kmod-b43=y' .config || { echo "falta kmod-b43"; exit 1; }
           ! grep -q '^CONFIG_PACKAGE_luci-base=y' .config || { echo "LuCI voltou por dependencia"; exit 1; }
 
       - name: Compila
