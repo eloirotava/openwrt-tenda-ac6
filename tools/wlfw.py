@@ -42,7 +42,7 @@ def hdr(t, n):
 def ucode(sym, fn):
     b = blob(sym)
     w = struct.unpack('<%dI' % (len(b) // 4), b)
-    open(os.path.join(out, fn), 'wb').write(hdr('u', 0) + struct.pack('>%dI' % len(w), *w))
+    open(os.path.join(out, fn), 'wb').write(hdr('u', len(b)) + struct.pack('>%dI' % len(w), *w))
     print(fn, len(b), 'bytes')
 
 

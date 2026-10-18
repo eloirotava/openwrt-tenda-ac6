@@ -1,0 +1,2 @@
+# ac56=1: anexa o 5 GHz (d11 rev 56 do SoC); porte em andamento
+b43 ac56=1

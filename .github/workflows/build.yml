@@ -54,9 +54,11 @@ jobs:
           # arquivos extras na imagem (uci-defaults etc.)
           cp -rv files src/files
 
-          # b43 nos dois radios.  Ucode do d11 rev 56 (5 GHz do SoC) e do rev 30
-          # (BCM43217) tirado do wl.ko de fabrica (release privada stock-wl,
-          # fora do git); o pacote de firmware do b43 nao tem o rev 56
+          # b43 nos dois radios.  Ucode do d11 rev 56 (5 GHz do SoC) tirado do
+          # wl.ko de fabrica (release privada stock-wl, fora do git); o pacote
+          # de firmware do b43 nao tem o rev 56.  O rev 30 (BCM43217) fica o
+          # do pacote (6.30.163.46): o do wl 9.10 (1058.102) carrega mas o AP
+          # nao recebe ACK (hostapd: did not acknowledge authentication)
           gh release download stock-wl -R ${{ github.repository }} -p wl.ko -O stock-wl.ko
           echo "807907f25bae036f16e284b501793df634a74fc59d524abcc3de55117212baae  stock-wl.ko" | sha256sum -c -
           F=src/files/lib/firmware/b43
@@ -64,8 +66,7 @@ jobs:
           python3 tools/wlfw.py stock-wl.ko $F \
             u:d11ucode56:ucode56.fw i:d11ac24initvals56:ac24initvals56.fw \
             i:d11ac24bsinitvals56:ac24bsinitvals56.fw \
-            i:d11ac24initvals56core1:ac24initvals56core1.fw \
-            u:d11ucode30_mimo:ucode30_mimo.fw
+            i:d11ac24initvals56core1:ac24initvals56core1.fw
           ls -la $F
           # perfil logo depois do tenda_ac9
           awk -v add="$(cat device.mk)" '{print} /^TARGET_DEVICES \+= tenda_ac9$/{print add}' \
