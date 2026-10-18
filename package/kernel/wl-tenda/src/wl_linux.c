@@ -88,6 +88,14 @@ struct wl_info {
 static uint wl_units;
 
 /*
+ * diagnostico: contadores por instancia (unidade 0 e 1) em
+ * /sys/module/wl/parameters/wl_cnt: timer, isr, dpc, ioctl de cada uma
+ */
+static uint wl_cnt[8];
+module_param_array(wl_cnt, uint, NULL, 0444);
+#define WL_CNT(wl, i)	do { if ((wl)->unit < 2) wl_cnt[(wl)->unit * 4 + (i)]++; } while (0)
+
+/*
  * O nucleo binario acessa o pacote por offset fixo (ABI do kernel 2.6.36
  * Broadcom): ele e o codigo Broadcom trabalham com a imitacao struct wl_pkt
  * (wl_pkt.h, offsets conferidos la); o sk_buff do kernel fica intacto.
@@ -300,6 +308,7 @@ static void wl_timer_cb(struct timer_list *t)
 	struct wl_info *wl = wt->wl;
 
 	WL_LOCK(wl);
+	WL_CNT(wl, 0);
 	if (wt->set) {
 		if (wt->periodic)
 			mod_timer(&wt->timer, jiffies + msecs_to_jiffies(wt->ms));
@@ -442,6 +451,7 @@ static irqreturn_t wl_isr(int irq, void *dev_id)
 	bool ours, wantdpc = FALSE;
 
 	spin_lock(&wl->isr_lock);
+	WL_CNT(wl, 1);
 	ours = wlc_isr(wl->wlc, &wantdpc);
 	if (ours && wantdpc)
 		tasklet_schedule(&wl->dpc_tasklet);
@@ -466,6 +476,7 @@ static void wl_dpc(struct tasklet_struct *t)
 	}
 
 	wl->dpc_info = 0;
+	WL_CNT(wl, 2);
 	wl->resched = wlc_dpc(wl->wlc, TRUE, &wl->dpc_info);
 
 	if (!WLPUB_UP(wl->pub))
@@ -585,6 +596,7 @@ static int wl_siocdevprivate(struct net_device *dev, struct ifreq *ifr,
 
 	mutex_lock(&wl->perimeter);
 	WL_LOCK(wl);
+	WL_CNT(wl, 3);
 	bcmerr = wlc_ioctl(wl->wlc, ioc.cmd, buf, ioc.len, wlif->wlcif);
 	WL_UNLOCK(wl);
 	mutex_unlock(&wl->perimeter);
