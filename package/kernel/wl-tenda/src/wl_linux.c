@@ -10,6 +10,7 @@
  */
 
 #include <linux/delay.h>
+#include <linux/ctype.h>
 #include <linux/module.h>
 #include <linux/pci.h>
 #include <linux/bcma/bcma.h>
@@ -1070,17 +1071,14 @@ static struct bcma_driver wl_bcma_driver = {
 };
 
 /*
- * DIAG: retrato do PHY AC rev 24 / radio 20693 do 5 GHz para comparar com o
- * b43 (patch 960, mesmo formato): escrever em
- * /sys/module/wl/parameters/phydump le, com o WL_LOCK, os registradores do
- * PHY 0x000..0xfff ("P"), do radio 0x000..0x3ff ("R") e a tabela 7 do PHY
- * (RFSEQ) 0..0x3ff ("T7") pelo acesso indireto do d11 (0x3fc/0x3fe,
- * 0x3d8/0x3da, tabela por 0x0d/0x0e/0x0f) e imprime fora do lock.
+ * DIAG: leitura do PHY AC rev 24 / radio 20693 do 5 GHz para comparar com o
+ * b43 (patch 960, mesmo formato). Ler endereco de PHY que nao existe da
+ * external abort neste core, entao a lista vem do usuario, uma linha por vez:
+ *   "P <hex>..." PHY, "R <hex>..." radio, "T <id> <off> <n>" tabela 16 bits
+ * em /sys/module/wl/parameters/phydump. Com o WL_LOCK, MCTL_AWAKE e o MAC
+ * suspenso (como phy_utils_phyreg_enter + wlc_bmac_suspend_mac_and_wait);
+ * imprime cada valor logo depois de ler (pr_warn, vai para a serial).
  */
-#define WLD_NP	0x1000
-#define WLD_NR	0x400
-#define WLD_NT	0x400
-
 static u16 wld_phy(void __iomem *r, u16 a)
 {
 	writew(a, r + 0x3fc);
@@ -1088,69 +1086,59 @@ static u16 wld_phy(void __iomem *r, u16 a)
 	return readw(r + 0x3fe);
 }
 
+static u16 wld_rad(void __iomem *r, u16 a)
+{
+	writew(a, r + 0x3d8);
+	(void)readw(r + 0x3d8);
+	return readw(r + 0x3da);
+}
+
 static int wl_phydump_set(const char *val, const struct kernel_param *kp)
 {
 	struct wl_info *wl = wl_dump_wl;
 	void __iomem *r;
-	u16 *b;
+	char kind = *val, *end;
+	const char *p = val + 1;
+	unsigned long a, id, off, n;
 	u32 macctl;
-	unsigned int i, j;
+	unsigned int j;
 
 	if (!wl || !wl->regsva)
 		return -ENODEV;
-	b = kmalloc_array(WLD_NP + WLD_NR + WLD_NT, sizeof(u16), GFP_KERNEL);
-	if (!b)
-		return -ENOMEM;
 	r = wl->regsva;
 	WL_LOCK(wl);
 	macctl = readl(r + 0x120);
-	/*
-	 * acesso a PHY/radio com o MAC rodando da external abort neste core
-	 * (o wl faz wlc_phyreg_enter): suspende o MAC (MCTL_EN_MAC) e espera
-	 * MI_MACSSPNDD em macintstatus, como wlc_bmac_suspend_mac_and_wait
-	 */
-	/*
-	 * phy_utils_phyreg_enter -> wlc_ucode_wake_override_set: com o ucode
-	 * dormindo (AP em PS) o PHY fica desligado; MCTL_AWAKE (bit 26) e
-	 * espera o ucode acordar (wlc_bmac_wait_for_wake), depois suspende
-	 */
 	writel(macctl | 0x04000000, r + 0x120);
 	(void)readl(r + 0x120);
 	mdelay(5);
 	writel((macctl | 0x04000000) & ~1u, r + 0x120);
 	for (j = 0; j < 10000 && !(readl(r + 0x128) & 1); j++)
 		udelay(1);
-	for (i = 0; i < WLD_NP; i++)
-		b[i] = wld_phy(r, i);
-	for (i = 0; i < WLD_NR; i++) {
-		writew(i, r + 0x3d8);
-		(void)readw(r + 0x3d8);
-		b[WLD_NP + i] = readw(r + 0x3da);
+	if (kind == 'T') {
+		id = simple_strtoul(p, &end, 16);
+		off = simple_strtoul(end, &end, 16);
+		n = simple_strtoul(end, &end, 16);
+		writew(0x0d, r + 0x3fc);
+		writew(id, r + 0x3fe);
+		writew(0x0e, r + 0x3fc);
+		writew(off, r + 0x3fe);
+		for (a = 0; a < n; a++)
+			pr_warn("PD T%lu %03lx %04x\n", id, off + a, wld_phy(r, 0x0f));
+	} else if (kind == 'P' || kind == 'R') {
+		for (;;) {
+			while (*p == ' ')
+				p++;
+			if (!isxdigit(*p))
+				break;
+			a = simple_strtoul(p, &end, 16);
+			p = end;
+			pr_warn("PD %c %03lx %04x\n", kind, a,
+				kind == 'P' ? wld_phy(r, a) : wld_rad(r, a));
+		}
 	}
-	writew(0x0d, r + 0x3fc);
-	writew(7, r + 0x3fe);
-	writew(0x0e, r + 0x3fc);
-	writew(0, r + 0x3fe);
-	for (i = 0; i < WLD_NT; i++)
-		b[WLD_NP + WLD_NR + i] = wld_phy(r, 0x0f);
 	writel(1, r + 0x128);		/* ack MI_MACSSPNDD */
 	writel(macctl, r + 0x120);
 	WL_UNLOCK(wl);
-
-	pr_warn("wl phydump begin MACCTL %08x suspend %s\n", macctl,
-		j < 10000 ? "ok" : "TIMEOUT");
-	for (i = 0; i < WLD_NP + WLD_NR + WLD_NT; i += 8) {
-		const char *k = i < WLD_NP ? "P" : i < WLD_NP + WLD_NR ? "R" : "T7";
-		unsigned int o = i < WLD_NP ? i : i < WLD_NP + WLD_NR ?
-			i - WLD_NP : i - WLD_NP - WLD_NR;
-
-		j = i;
-		pr_warn("PD %s %03x %04x %04x %04x %04x %04x %04x %04x %04x\n",
-			k, o, b[j], b[j + 1], b[j + 2], b[j + 3], b[j + 4],
-			b[j + 5], b[j + 6], b[j + 7]);
-	}
-	pr_warn("wl phydump end\n");
-	kfree(b);
 	return 0;
 }
 
