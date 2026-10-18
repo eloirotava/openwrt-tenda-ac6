@@ -1109,7 +1109,15 @@ static int wl_phydump_set(const char *val, const struct kernel_param *kp)
 	 * (o wl faz wlc_phyreg_enter): suspende o MAC (MCTL_EN_MAC) e espera
 	 * MI_MACSSPNDD em macintstatus, como wlc_bmac_suspend_mac_and_wait
 	 */
-	writel(macctl & ~1u, r + 0x120);
+	/*
+	 * phy_utils_phyreg_enter -> wlc_ucode_wake_override_set: com o ucode
+	 * dormindo (AP em PS) o PHY fica desligado; MCTL_AWAKE (bit 26) e
+	 * espera o ucode acordar (wlc_bmac_wait_for_wake), depois suspende
+	 */
+	writel(macctl | 0x04000000, r + 0x120);
+	(void)readl(r + 0x120);
+	mdelay(5);
+	writel((macctl | 0x04000000) & ~1u, r + 0x120);
 	for (j = 0; j < 10000 && !(readl(r + 0x128) & 1); j++)
 		udelay(1);
 	for (i = 0; i < WLD_NP; i++)
