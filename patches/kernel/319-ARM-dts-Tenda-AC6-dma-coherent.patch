@@ -1,0 +1,28 @@
+From: Claude <noreply@anthropic.com>
+Subject: ARM: dts: Tenda AC6: coherent DMA for the 5 GHz d11 core and PCIe
+
+diff --git a/arch/arm/boot/dts/broadcom/bcm47189-tenda-ac6-v1.dts b/arch/arm/boot/dts/broadcom/bcm47189-tenda-ac6-v1.dts
+index 8574c45..2df6885 100644
+--- a/arch/arm/boot/dts/broadcom/bcm47189-tenda-ac6-v1.dts
++++ b/arch/arm/boot/dts/broadcom/bcm47189-tenda-ac6-v1.dts
+@@ -124,3 +124,20 @@
+ 		/delete-node/ port@8;
+ 	};
+ };
++
++/*
++ * DMA coerente como no kernel de fabrica (CCI-400 S4 snoop + GCI chipcontrol
++ * 11, patch 318): o wl de fabrica (casca) so foi testado assim.  So o d11 do
++ * 5 GHz (core 0x812 em 0x18001000) e o PCIe (BCM43217 2.4 GHz); o GMAC fica
++ * como esta.
++ */
++&pcie0 {
++	dma-coherent;
++};
++
++&{/axi@18000000} {
++	wifi@1000 {
++		reg = <0x00001000 0x1000>;
++		dma-coherent;
++	};
++};

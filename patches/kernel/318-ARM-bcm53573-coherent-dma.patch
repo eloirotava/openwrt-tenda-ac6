@@ -1,0 +1,85 @@
+From: Claude <noreply@anthropic.com>
+Subject: ARM: bcm53573: coherent DMA setup as the vendor kernel does
+
+Enable the CCI-400 S4 snoop for the CA7 cluster and mark the DMA masters
+coherent in GCI chipcontrol 11 (Broadcom plat-head.S), so DT nodes marked
+dma-coherent (Tenda AC6: 5 GHz d11 core, PCIe) can skip cache maintenance
+like the vendor kernel the wl driver was built for.
+
+diff --git a/arch/arm/mach-bcm/Makefile b/arch/arm/mach-bcm/Makefile
+index 2e523f2..35d7292 100644
+--- a/arch/arm/mach-bcm/Makefile
++++ b/arch/arm/mach-bcm/Makefile
+@@ -46,6 +46,7 @@ endif
+ 
+ # BCM5301X
+ obj-$(CONFIG_ARCH_BCM_5301X)	+= bcm_5301x.o
++obj-$(CONFIG_ARCH_BCM_53573)	+= bcm_53573.o
+ ifeq ($(CONFIG_ARCH_BCM_5301X),y)
+ obj-$(CONFIG_SMP)		+= platsmp.o
+ endif
+diff --git a/arch/arm/mach-bcm/bcm_53573.c b/arch/arm/mach-bcm/bcm_53573.c
+new file mode 100644
+index 0000000..80cf25d
+--- /dev/null
++++ b/arch/arm/mach-bcm/bcm_53573.c
+@@ -0,0 +1,59 @@
++// SPDX-License-Identifier: GPL-2.0
++/*
++ * BCM53573 (BCM47189): coherent DMA as the vendor kernel sets it up.
++ *
++ * The Broadcom 2.6.36 kernel (arch/arm/plat-brcm/plat-head.S) enables the
++ * CCI-400 S4 snoop request for the Cortex-A7 cluster and, on chip rev >= B0,
++ * sets GCI chipcontrol 11 to mark the DMA masters coherent (bits 0..17;
++ * bits 18..20 select the DDR shadow region and stay 0 for the normal region
++ * at 0x0 used here). Devices whose DT node is "dma-coherent" then skip
++ * cache maintenance. The vendor wl driver is only tested this way.
++ */
++#include <linux/init.h>
++#include <linux/io.h>
++#include <linux/delay.h>
++#include <linux/of.h>
++#include <linux/printk.h>
++
++#define BCM53573_CCI_BASE	0x18300000
++#define CCI_STATUS		0x000c
++#define CCI_S4_SNOOP_CTRL	0x5000
++#define BCM53573_GCI_BASE	0x18010000
++#define GCI_INDIRECT_ADDR	0x0c40
++#define GCI_CHIPCTRL		0x0e00
++
++static int __init bcm53573_coherent_dma_init(void)
++{
++	void __iomem *cci, *gci;
++	u32 v, chip;
++	int i;
++
++	if (!of_machine_is_compatible("brcm,bcm53573"))
++		return 0;
++
++	cci = ioremap(BCM53573_CCI_BASE, 0x6000);
++	gci = ioremap(BCM53573_GCI_BASE, 0x1000);
++	if (!cci || !gci)
++		goto out;
++
++	writel(readl(cci + CCI_S4_SNOOP_CTRL) | 1, cci + CCI_S4_SNOOP_CTRL);
++	dsb();
++	for (i = 0; i < 1000 && (readl(cci + CCI_STATUS) & 1); i++)
++		udelay(1);
++
++	writel(11, gci + GCI_INDIRECT_ADDR);
++	v = readl(gci + GCI_CHIPCTRL);
++	writel((v | 0x13ffff) & ~0x1c0000, gci + GCI_CHIPCTRL);
++	writel(11, gci + GCI_INDIRECT_ADDR);
++	chip = readl(gci + GCI_CHIPCTRL);
++
++	pr_info("bcm53573: coherent DMA: CCI S4 snoop 0x%08x, GCI chipcontrol 11 0x%08x -> 0x%08x\n",
++		readl(cci + CCI_S4_SNOOP_CTRL), v, chip);
++out:
++	if (cci)
++		iounmap(cci);
++	if (gci)
++		iounmap(gci);
++	return 0;
++}
++early_initcall(bcm53573_coherent_dma_init);
