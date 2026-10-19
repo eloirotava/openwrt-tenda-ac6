@@ -8,18 +8,19 @@ against wl on the BCM53573 5 GHz core. Invalid PHY addresses abort the bus,
 so the address list comes from userspace.
 
 diff --git a/drivers/net/wireless/broadcom/b43/main.c b/drivers/net/wireless/broadcom/b43/main.c
-index b3830f9..6b17420 100644
+index b3830f9..5399e10 100644
 --- a/drivers/net/wireless/broadcom/b43/main.c
 +++ b/drivers/net/wireless/broadcom/b43/main.c
-@@ -20,6 +20,7 @@
+@@ -20,6 +20,8 @@
  */
  
  #include <linux/delay.h>
 +#include <linux/ctype.h>
++#include <linux/string.h>
  #include <linux/init.h>
  #include <linux/module.h>
  #include <linux/if_arp.h>
-@@ -397,6 +398,7 @@ static struct ieee80211_supported_band b43_band_2ghz_limited = {
+@@ -397,6 +399,7 @@ static struct ieee80211_supported_band b43_band_2ghz_limited = {
  
  static void b43_wireless_core_exit(struct b43_wldev *dev);
  static int b43_wireless_core_init(struct b43_wldev *dev);
@@ -27,7 +28,7 @@ index b3830f9..6b17420 100644
  static struct b43_wldev * b43_wireless_core_stop(struct b43_wldev *dev);
  static int b43_wireless_core_start(struct b43_wldev *dev);
  static void b43_op_bss_info_changed(struct ieee80211_hw *hw,
-@@ -4466,6 +4468,8 @@ static int b43_chip_init(struct b43_wldev *dev)
+@@ -4466,6 +4469,8 @@ static int b43_chip_init(struct b43_wldev *dev)
  
  	/* wl's order: right after the initvals (wlc_bmac_init 0x162b14) */
  	b43_bmc_init_rev40(dev);
@@ -36,7 +37,7 @@ index b3830f9..6b17420 100644
  
  	/* Turn the Analog on and initialize the PHY. */
  	phy->ops->switch_analog(dev, 1);
-@@ -7755,6 +7759,74 @@ static struct b43_wl *b43_wireless_init(struct b43_bus_dev *dev)
+@@ -7755,6 +7760,74 @@ static struct b43_wl *b43_wireless_init(struct b43_bus_dev *dev)
   * so a hang never turns into a boot loop. Unit 1 is the second MAC of the
   * same 2x2 PHY and is never attached on its own.
   */
@@ -60,9 +61,9 @@ index b3830f9..6b17420 100644
 +	char *end;
 +
 +	if (kind == 'T') {
-+		id = simple_strtoul(p, &end, 16);
-+		off = simple_strtoul(end, &end, 16);
-+		n = simple_strtoul(end, &end, 16);
++		id = simple_strtoul(skip_spaces(p), &end, 16);
++		off = simple_strtoul(skip_spaces(end), &end, 16);
++		n = simple_strtoul(skip_spaces(end), &end, 16);
 +		b43_phy_write(dev, 0x0d, id);
 +		b43_phy_write(dev, 0x0e, off);
 +		for (a = 0; a < n; a++)
