@@ -11,6 +11,7 @@
 
 #include <linux/delay.h>
 #include <linux/ctype.h>
+#include <linux/string.h>
 #include <linux/module.h>
 #include <linux/pci.h>
 #include <linux/bcma/bcma.h>
@@ -1115,9 +1116,9 @@ static int wl_phydump_set(const char *val, const struct kernel_param *kp)
 	for (j = 0; j < 10000 && !(readl(r + 0x128) & 1); j++)
 		udelay(1);
 	if (kind == 'T') {
-		id = simple_strtoul(p, &end, 16);
-		off = simple_strtoul(end, &end, 16);
-		n = simple_strtoul(end, &end, 16);
+		id = simple_strtoul(skip_spaces(p), &end, 16);
+		off = simple_strtoul(skip_spaces(end), &end, 16);
+		n = simple_strtoul(skip_spaces(end), &end, 16);
 		writew(0x0d, r + 0x3fc);
 		writew(id, r + 0x3fe);
 		writew(0x0e, r + 0x3fc);
