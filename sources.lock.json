@@ -1,0 +1,20 @@
+{
+  "schema": 1,
+  "openwrt": {
+    "tag": "v25.12.2",
+    "commit": "d266501ad6188cce279a487b1ce61f4f327cd496",
+    "source": "https://github.com/openwrt/openwrt.git",
+    "acquired_from": "local pristine checkout; independent clone without hardlinks"
+  },
+  "stock_module": {
+    "sha256": "807907f25bae036f16e284b501793df634a74fc59d524abcc3de55117212baae",
+    "bytes": 3676776,
+    "vermagic": "2.6.36.4brcmarm preempt mod_unload ARMv7",
+    "private": true
+  },
+  "prepared_core": {
+    "sha256": "e694b2a0c668893c3b3e5b763dc156298d902f207e5e9acf299152040c93865f",
+    "tool": "GNU objcopy 2.44",
+    "status": "not a loadable driver"
+  }
+}

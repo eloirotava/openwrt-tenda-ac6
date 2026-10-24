@@ -1,0 +1,5 @@
+/private/
+/reports/
+/upstream/
+__pycache__/
+*.pyc
