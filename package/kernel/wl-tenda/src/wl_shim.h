@@ -31,6 +31,7 @@ void igsc_exit(void *igsc);
 int igsc_interface_rtport_del(void *igsc, void *ifp);
 int igsc_sdb_interface_del(void *igsc, void *ifp);
 extern struct device *wl_dma_dev;
+extern u32 wl_pci_dma_offset;
 
 /* osl_nvram.c */
 char *nvram_get(const char *name);

@@ -13,12 +13,17 @@
  *   txpwr1 -o -d <dBm> | <iovar inteiro> <n> (ex.: pktc 0, mbss 1)
  *   ssid -C <n> <ssid>         cria/renomeia o BSS extra n (netdev wlX.n)
  *   bss -C <n> up|down         liga/desliga o BSS extra n
+ *   wl -L <ko_path> <mod2c> [params]  carrega gemeo do wl.ko em RAM (init_module)
  */
 #include <stdio.h>
 #include <stdlib.h>
 #include <stdint.h>
 #include <string.h>
 #include <unistd.h>
+#include <fcntl.h>
+#include <elf.h>
+#include <sys/stat.h>
+#include <sys/syscall.h>
 #include <sys/ioctl.h>
 #include <sys/socket.h>
 #include <net/if.h>
@@ -126,9 +131,118 @@ static int parse_chanspec(const char *s, uint32_t *cs)
 	return 0;
 }
 
+/*
+ * Carrega uma segunda instancia isolada (gemeo) do wl.ko diretamente da
+ * imagem SquashFS em RAM, trocando o nome de 2 chars ("wl" -> ex.: "w2")
+ * nas secoes .gnu.linkonce.this_module e .modinfo antes de init_module().
+ * Custo zero na flash de 8 MB e zero arquivos extras em /tmp.
+ */
+static int load_twin_ko(const char *ko_path, const char *modname, const char *params)
+{
+	struct stat st;
+	uint8_t *buf = NULL;
+	Elf32_Ehdr *eh;
+	Elf32_Shdr *sh;
+	const char *shstr;
+	int fd, ret = 1;
+	ssize_t nread = 0, r;
+	unsigned int i, off;
+	int patched_this = 0, patched_info = 0;
+
+	if (!modname || strlen(modname) != 2) {
+		fprintf(stderr, "wl -L: nome do modulo deve ter 2 chars (ex.: w2)\n");
+		return 1;
+	}
+	fd = open(ko_path, O_RDONLY);
+	if (fd < 0) {
+		perror(ko_path);
+		return 1;
+	}
+	if (fstat(fd, &st) < 0 || st.st_size < (off_t)sizeof(Elf32_Ehdr)) {
+		perror("fstat");
+		close(fd);
+		return 1;
+	}
+	buf = malloc(st.st_size);
+	if (!buf) {
+		perror("malloc");
+		close(fd);
+		return 1;
+	}
+	while (nread < st.st_size) {
+		r = read(fd, buf + nread, st.st_size - nread);
+		if (r <= 0) {
+			perror("read");
+			close(fd);
+			free(buf);
+			return 1;
+		}
+		nread += r;
+	}
+	close(fd);
+
+	eh = (Elf32_Ehdr *)buf;
+	if (memcmp(eh->e_ident, ELFMAG, SELFMAG) != 0 ||
+	    eh->e_ident[EI_CLASS] != ELFCLASS32 ||
+	    eh->e_shoff + (uint32_t)eh->e_shnum * sizeof(Elf32_Shdr) > (uint32_t)st.st_size ||
+	    eh->e_shstrndx >= eh->e_shnum) {
+		fprintf(stderr, "wl -L: ELF32 invalido: %s\n", ko_path);
+		free(buf);
+		return 1;
+	}
+	sh = (Elf32_Shdr *)(buf + eh->e_shoff);
+	shstr = (const char *)(buf + sh[eh->e_shstrndx].sh_offset);
+
+	for (i = 0; i < eh->e_shnum; i++) {
+		const char *sname = shstr + sh[i].sh_name;
+		uint8_t *sec = buf + sh[i].sh_offset;
+		uint32_t sz = sh[i].sh_size;
+
+		if (sh[i].sh_offset + sz > (uint32_t)st.st_size)
+			continue;
+		if (!strcmp(sname, ".gnu.linkonce.this_module")) {
+			for (off = 0; off + 3 <= sz && off < 64; off++) {
+				if (memcmp(sec + off, "wl\0", 3) == 0) {
+					sec[off] = (uint8_t)modname[0];
+					sec[off + 1] = (uint8_t)modname[1];
+					patched_this = 1;
+					break;
+				}
+			}
+		} else if (!strcmp(sname, ".modinfo")) {
+			for (off = 0; off + 8 <= sz; off++) {
+				if (memcmp(sec + off, "name=wl\0", 8) == 0) {
+					sec[off + 5] = (uint8_t)modname[0];
+					sec[off + 6] = (uint8_t)modname[1];
+					patched_info = 1;
+					break;
+				}
+			}
+		}
+	}
+
+	if (!patched_this || !patched_info) {
+		fprintf(stderr, "wl -L: secoes de nome do modulo nao encontradas (%d/%d)\n",
+			patched_this, patched_info);
+		free(buf);
+		return 1;
+	}
+
+	if (syscall(__NR_init_module, buf, (unsigned long)st.st_size,
+		    params ? params : "") != 0) {
+		perror("init_module");
+		ret = 1;
+	} else {
+		ret = 0;
+	}
+	free(buf);
+	return ret;
+}
+
 static int usage(void)
 {
-	fprintf(stderr, "uso: wl -i <ifname> <comando> [argumento]\n");
+	fprintf(stderr, "uso: wl -i <ifname> <comando> [argumento]\n"
+			"     wl -L <ko_path> <mod2c> [params]\n");
 	return 1;
 }
 
@@ -144,6 +258,9 @@ int main(int argc, char **argv)
 	unsigned int i;
 	int32_t v;
 	int ret;
+
+	if (argc >= 4 && !strcmp(argv[1], "-L"))
+		return load_twin_ko(argv[2], argv[3], argc > 4 ? argv[4] : "");
 
 	if (argc < 4 || strcmp(argv[1], "-i"))
 		return usage();

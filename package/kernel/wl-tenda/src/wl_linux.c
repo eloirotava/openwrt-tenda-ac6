@@ -84,11 +84,30 @@ struct wl_info {
 	bool			irq_ok;
 
 	struct tasklet_struct	dpc_tasklet;
+	struct sk_buff_head	rx_queue;
 	bool			resched;
 	int			dpc_info;	/* wlc_dpc_info (processed) */
 };
 
 static uint wl_units;
+
+u32 wl_pci_dma_offset;
+
+static int bus_mode;
+module_param(bus_mode, int, 0444);
+MODULE_PARM_DESC(bus_mode, "0=ambos, 1=so SI_BUS (5 GHz), 2=so PCI_BUS (2.4 GHz)");
+
+static int unit_base = -1;
+module_param(unit_base, int, 0444);
+MODULE_PARM_DESC(unit_base, "indice wlN inicial (-1=0, 0=wl0, 1=wl1)");
+
+static int pcie_shadow;
+module_param(pcie_shadow, int, 0644);
+MODULE_PARM_DESC(pcie_shadow, "janela PCIe DMA: 0=64M@0x0, 1=IMAP1->0x80000000, 2=IMAP1+IARR1+offset 0x80000000, 3=intocado");
+
+static int rx_defer = 1;
+module_param(rx_defer, int, 0644);
+MODULE_PARM_DESC(rx_defer, "entrega skb ao netif_rx fora do WL_LOCK (padrao 1)");
 
 /*
  * O nucleo binario acessa o pacote por offset fixo (ABI do kernel 2.6.36
@@ -96,13 +115,22 @@ static uint wl_units;
  * (wl_pkt.h, offsets conferidos la); o sk_buff do kernel fica intacto.
  */
 
-/*
- * Um lock por instancia.  Um lock global para os dois radios travava o SoC
- * (reset pelo watchdog, sem oops); o que de fato precisa ser serializado e a
- * reconfiguracao dos radios, feita pelo handler do netifd com os dois em down.
- */
-#define WL_LOCK(wl)	spin_lock_bh(&(wl)->lock)
-#define WL_UNLOCK(wl)	spin_unlock_bh(&(wl)->lock)
+static inline void WL_LOCK(struct wl_info *wl)
+{
+	spin_lock_bh(&wl->lock);
+}
+
+static inline void WL_UNLOCK(struct wl_info *wl)
+{
+	struct sk_buff_head q;
+	wl_native_skb *skb;
+
+	__skb_queue_head_init(&q);
+	skb_queue_splice_init(&wl->rx_queue, &q);
+	spin_unlock_bh(&wl->lock);
+	while ((skb = __skb_dequeue(&q)) != NULL)
+		netif_rx(skb);
+}
 
 static struct wl_info *wl_dump_wl;	/* DIAG phydump: unidade SI_BUS */
 
@@ -406,7 +434,10 @@ void wl_sendup(struct wl_info *wl, struct wl_if *wlif, void *p, int numpkt)
 		skb->protocol = eth_type_trans(skb, dev);
 		dev->stats.rx_packets++;
 		dev->stats.rx_bytes += skb->len;
-		netif_rx(skb);
+		if (rx_defer)
+			__skb_queue_tail(&wl->rx_queue, skb);
+		else
+			netif_rx(skb);
 	}
 }
 
@@ -763,6 +794,7 @@ static void wl_free(struct wl_info *wl)
 	if (wl->irq_ok)
 		free_irq(wl->irq, wl);
 	tasklet_kill(&wl->dpc_tasklet);
+	__skb_queue_purge(&wl->rx_queue);
 
 	while ((wlif = wl->iflist)) {
 		wl->iflist = wlif->next;
@@ -838,6 +870,7 @@ static struct wl_info *wl_attach_hw(struct device *hwdev, void *oslpdev,
 	spin_lock_init(&wl->lock);
 	spin_lock_init(&wl->isr_lock);
 	mutex_init(&wl->perimeter);
+	skb_queue_head_init(&wl->rx_queue);
 	tasklet_setup(&wl->dpc_tasklet, wl_dpc);
 
 	ret = -ENOMEM;
@@ -864,6 +897,9 @@ static struct wl_info *wl_attach_hw(struct device *hwdev, void *oslpdev,
 	}
 	obj_registry_ref(wl->objr, OBJR_WL_LIST);
 	wl->wl_list[0] = wl;
+
+	if (!wl_dma_dev || bustype == SI_BUS)
+		wl_dma_dev = dmadev;
 
 	wl->wlc = wlc_attach(wl, vendor, device, wl->unit, FALSE, wl->osh,
 		(void __force *)regs, bustype, btparam, wl->objr, &err);
@@ -928,6 +964,55 @@ err_free:
 	return NULL;
 }
 
+/*
+ * Configura as janelas do controlador PCIe (0x18002000) do BCM53573.
+ * No OpenWrt o IARR1 vem do CFE em 0x00000080 (128 MB, maior que os 64 MB de RAM).
+ * pcie_shadow=0: IARR1=0x40 (64 MB em 0x0), IMAP1=0x1 (AXI 0x0)
+ * pcie_shadow=1: IARR1=0x40 (64 MB em 0x0), IMAP1=0x80000001 (AXI shadow 0x80000000)
+ * pcie_shadow=2: IARR1=0x80000040, IMAP1=0x80000001, wl_pci_dma_offset=0x80000000 (igual a fabrica)
+ */
+static void wl_pcie_win_setup(struct pci_dev *pdev)
+{
+	void __iomem *pcie;
+	void __iomem *gci;
+	u32 imap1, iarr1;
+
+	if (pcie_shadow == 3)
+		return;
+
+	pcie = ioremap(0x18002000, 0x1000);
+	if (!pcie)
+		return;
+
+	if (pcie_shadow == 2) {
+		wl_pci_dma_offset = 0x80000000;
+		imap1 = 0x80000001;
+		iarr1 = 0x80000040;
+	} else if (pcie_shadow == 1) {
+		wl_pci_dma_offset = 0;
+		imap1 = 0x80000001;
+		iarr1 = 0x00000040;
+	} else {
+		wl_pci_dma_offset = 0;
+		imap1 = 0x00000001;
+		iarr1 = 0x00000040;
+	}
+
+	writel(imap1, pcie + 0xc80);
+	writel(iarr1, pcie + 0xd08);
+	if (pcie_shadow >= 1) {
+		gci = ioremap(0x18010000, 0x1000);
+		if (gci) {
+			writel(11, gci + 0x0c40);
+			writel(0x001fffff, gci + 0x0e00);
+			iounmap(gci);
+		}
+	}
+	dev_info(&pdev->dev, "PCIe win: shadow=%d IMAP1=0x%08x IARR1=0x%08x dma_off=0x%08x\n",
+		pcie_shadow, readl(pcie + 0xc80), readl(pcie + 0xd08), wl_pci_dma_offset);
+	iounmap(pcie);
+}
+
 static int wl_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 {
 	struct wl_info *wl;
@@ -951,6 +1036,7 @@ static int wl_pci_probe(struct pci_dev *pdev, const struct pci_device_id *id)
 	ret = dma_set_mask_and_coherent(&pdev->dev, DMA_BIT_MASK(32));
 	if (ret)
 		goto err_disable;
+	wl_pcie_win_setup(pdev);
 
 	dev_info(&pdev->dev, "wl%u: dominio PCI %d, slot %u\n", wl_units,
 		pci_domain_nr(pdev->bus), PCI_SLOT(pdev->devfn));
@@ -1150,20 +1236,32 @@ module_param_cb(phydump, &wl_phydump_ops, NULL, 0200);
 
 static int __init wl_module_init(void)
 {
-	int err = wlp_init();
+	int err;
 
+	if (unit_base >= 0)
+		wl_units = (uint)unit_base;
+	wl_pci_driver.name = THIS_MODULE->name;
+	wl_bcma_driver.name = THIS_MODULE->name;
+
+	err = wlp_init();
 	if (err)
 		return err;
-	err = pci_register_driver(&wl_pci_driver);
-	if (err)
-		goto err_wlp;
-	err = bcma_driver_register(&wl_bcma_driver);
-	if (err)
-		goto err_pci;
+
+	if (bus_mode == 0 || bus_mode == 2) {
+		err = pci_register_driver(&wl_pci_driver);
+		if (err)
+			goto err_wlp;
+	}
+	if (bus_mode == 0 || bus_mode == 1) {
+		err = bcma_driver_register(&wl_bcma_driver);
+		if (err)
+			goto err_pci;
+	}
 	return 0;
 
 err_pci:
-	pci_unregister_driver(&wl_pci_driver);
+	if (bus_mode == 0 || bus_mode == 2)
+		pci_unregister_driver(&wl_pci_driver);
 err_wlp:
 	wlp_exit();
 	return err;
@@ -1171,8 +1269,10 @@ err_wlp:
 
 static void __exit wl_module_exit(void)
 {
-	bcma_driver_unregister(&wl_bcma_driver);
-	pci_unregister_driver(&wl_pci_driver);
+	if (bus_mode == 0 || bus_mode == 1)
+		bcma_driver_unregister(&wl_bcma_driver);
+	if (bus_mode == 0 || bus_mode == 2)
+		pci_unregister_driver(&wl_pci_driver);
 	wl_nvram_free();
 	wlp_exit();
 }

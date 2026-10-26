@@ -7,9 +7,10 @@ name: wl-tenda
 
 on:
   push:
-    branches: [casca-wl]
+    branches: [casca-wl, casca-gemeos]
     paths:
       - 'package/kernel/wl-tenda/**'
+      - 'package/wlctl/**'
       - 'scripts/prep-core.sh'
       - 'scripts/fetch-brcm.sh'
       - '.github/workflows/wl-tenda.yml'

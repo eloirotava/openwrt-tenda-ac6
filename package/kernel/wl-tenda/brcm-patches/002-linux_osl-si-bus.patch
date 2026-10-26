@@ -1,5 +1,6 @@
-linux_osl.c: core d11 do SoC (SI_BUS) com DMA pelo dma_dev do bcma e config space
-imitando o PCI falso (hndpci) do kernel de fabrica.
+linux_osl.c: core d11 do SoC (SI_BUS) com DMA pelo dma_dev do bcma, aneis de
+descritores via dma_alloc_coherent (sem kmalloc cacheavel no ARMv7) e suporte a
+offset de janela PCIe (wl_pci_dma_offset).
 
 --- a/shared/linux_osl.c	2026-10-17 09:35:41.685953013 -0300
 +++ b/shared/linux_osl.c	2026-10-17 09:35:41.693953214 -0300
@@ -79,25 +80,33 @@ imitando o PCI falso (hndpci) do kernel de fabrica.
  
  	return ((struct pci_dev *)osh->pdev)->bus->number;
  }
-@@ -1302,7 +1329,7 @@
- #else
+@@ -1298,11 +1325,7 @@
+-#ifdef __ARM_ARCH_7A__
+-	va = kmalloc(size, GFP_ATOMIC | __GFP_ZERO);
+-	if (va)
+-		*pap = (ulong)__virt_to_phys((ulong)va);
+-#else
  	{
  		dma_addr_t pap_lin;
 -		va = pci_alloc_consistent(osh->pdev, size, &pap_lin);
 +		va = pci_alloc_consistent(osl_dmadev(osh), size, &pap_lin);
  		*pap = (dmaaddr_t)pap_lin;
++		if (va && osh->bustype == PCI_BUS)
++			*pap |= wl_pci_dma_offset;
  	}
- #endif
-@@ -1317,7 +1344,7 @@
- #ifdef __ARM_ARCH_7A__
- 	kfree(va);
- #else
+-#endif
+@@ -1317,7 +1340,5 @@
+-#ifdef __ARM_ARCH_7A__
+-	kfree(va);
+-#else
 -	pci_free_consistent(osh->pdev, size, va, (dma_addr_t)pa);
+-#endif
++	if (osh->bustype == PCI_BUS)
++		pa &= ~wl_pci_dma_offset;
 +	pci_free_consistent(osl_dmadev(osh), size, va, (dma_addr_t)pa);
- #endif
  }
  
-@@ -1345,12 +1372,12 @@
+@@ -1345,12 +1366,12 @@
  					for_each_sg(sg, s, nsegs, i) {
  						if (sg_phys(s) >= ACP_WIN_LIMIT) {
  							dma_map_page(
@@ -112,7 +121,7 @@ imitando o PCI falso (hndpci) do kernel de fabrica.
  			} else {
  				nsegs = 1;
  				ASSERT(totsegs + nsegs <= MAX_DMA_SEGS);
-@@ -1364,10 +1391,10 @@
+@@ -1364,10 +1385,10 @@
  
  #ifdef CTFMAP
  				/* Map size bytes (not skb->len) for ctf bufs */
@@ -125,20 +134,27 @@ imitando o PCI falso (hndpci) do kernel de fabrica.
  
  #endif
  			}
-@@ -1394,7 +1421,7 @@
+@@ -1394,7 +1415,12 @@
  	}
  #endif /* BCM47XX_CA9 */
  
 -	return (pci_map_single(osh->pdev, va, size, dir));
-+	return (pci_map_single(osl_dmadev(osh), va, size, dir));
++	{
++		dmaaddr_t pa = pci_map_single(osl_dmadev(osh), va, size, dir);
++		if (osh->bustype == PCI_BUS)
++			pa |= wl_pci_dma_offset;
++		return pa;
++	}
  }
  
  void BCMFASTPATH
-@@ -1410,7 +1437,7 @@
+@@ -1410,7 +1436,9 @@
  #endif /* BCM47XX_CA9 */
  
  	dir = (direction == DMA_TX)? PCI_DMA_TODEVICE: PCI_DMA_FROMDEVICE;
 -	pci_unmap_single(osh->pdev, (uint32)pa, size, dir);
++	if (osh->bustype == PCI_BUS)
++		pa &= ~wl_pci_dma_offset;
 +	pci_unmap_single(osl_dmadev(osh), (uint32)pa, size, dir);
  }
  

@@ -20,7 +20,7 @@ static struct kmem_cache *wlp_cache;
 
 int wlp_init(void)
 {
-	wlp_cache = kmem_cache_create("wl_pkt", sizeof(struct wl_pkt), 0,
+	wlp_cache = kmem_cache_create(THIS_MODULE->name, sizeof(struct wl_pkt), 0,
 				      SLAB_HWCACHE_ALIGN, NULL);
 	return wlp_cache ? 0 : -ENOMEM;
 }
@@ -83,23 +83,28 @@ static void wlp_release(struct wl_pkt *p)
 	kmem_cache_free(wlp_cache, p);
 }
 
-/* TX: pacote da pilha -> imitacao (o skb passa a ser do driver) */
+/*
+ * TX: pacote da pilha -> imitacao com buffer privativo recem-alocado.
+ * Quando wl0 e wl1 estao na mesma bridge (br-lan), pacotes de broadcast ou
+ * encaminhados entre 2.4 GHz e 5 GHz chegam clonados ou vindos do anel RX
+ * do outro radio. Copiar para um skb novo garante isolamento total de DMA
+ * e cabecalhos entre as duas instancias.
+ */
 struct wl_pkt *wlp_from_native(wl_native_skb *skb)
 {
+	wl_native_skb *nskb;
 	struct wl_pkt *p;
 
-	if (skb_linearize(skb))
-		goto drop;
-	if (skb_cow_head(skb, WLP_TX_HEADROOM))
-		goto drop;
-	skb_orphan(skb);
-	p = wlp_wrap(skb);
-	if (!p)
-		goto drop;
-	return p;
-drop:
+	nskb = skb_copy_expand(skb, WLP_TX_HEADROOM, 32, GFP_ATOMIC);
 	dev_kfree_skb_any(skb);
-	return NULL;
+	if (!nskb)
+		return NULL;
+	p = wlp_wrap(nskb);
+	if (!p) {
+		dev_kfree_skb_any(nskb);
+		return NULL;
+	}
+	return p;
 }
 
 /* RX: imitacao -> pacote para a pilha (a imitacao e liberada) */

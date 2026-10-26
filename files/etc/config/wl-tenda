@@ -2,6 +2,9 @@
 # /etc/config/wireless (type broadcom).
 
 # depois de max_fails boots seguidos sem ficar estavel, o wl nao carrega
+# twin_mode=1 carrega dois gemeos isolados: wl (5 GHz, SI_BUS) + w2 (2.4 GHz, PCI_BUS)
 config guard 'guard'
 	option max_fails '3'
 	option stable_secs '600'
+	option twin_mode '1'
+	option pcie_shadow '0'

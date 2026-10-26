@@ -6,6 +6,8 @@ on:
       - 'dts/**'
       - 'patches/**'
       - '!patches/mac80211/**'
+      - 'package/**'
+      - 'scripts/**'
       - 'device.mk'
       - 'config.seed'
       - 'files/**'

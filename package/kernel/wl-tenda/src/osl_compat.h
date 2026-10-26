@@ -87,6 +87,7 @@ extern void wl_dma_sync_for_cpu(struct device *dev, dma_addr_t addr,
 #endif
 
 /* pacote imitado para o nucleo binario (sem patch de sk_buff no kernel) */
+extern u32 wl_pci_dma_offset;
 #include "wl_pkt.h"
 
 #endif /* _OSL_COMPAT_H_ */
