@@ -1,0 +1,9 @@
+--- a/arch/arm/boot/dts/broadcom/Makefile
++++ b/arch/arm/boot/dts/broadcom/Makefile
+@@ -126,3 +126,6 @@
+ 	bcm958625k.dtb
+ dtb-$(CONFIG_ARCH_BRCMSTB) += \
+ 	bcm7445-bcm97445svmb.dtb
++
++# Tenda AC6 v1: standalone RAM bring-up board.
++dtb-$(CONFIG_ARCH_BCM_5301X) += bcm53573-tenda-ac6-v1.dtb

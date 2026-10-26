@@ -16,5 +16,17 @@
     "sha256": "e694b2a0c668893c3b3e5b763dc156298d902f207e5e9acf299152040c93865f",
     "tool": "GNU objcopy 2.44",
     "status": "not a loadable driver"
+  },
+  "linux": {
+    "version": "6.12.74",
+    "sha256": "3b56eeb1dc9a437f189ca56b823be3769994f59a4ea0895b08ec0d20acaca13e",
+    "url": "https://cdn.kernel.org/pub/linux/kernel/v6.x/linux-6.12.74.tar.xz"
+  },
+  "factory_flash": {
+    "sha256": "ac89eb843c935a985880eba4a9231a4d16628e50c1e18a8b328b64260609740a",
+    "bytes": 8388608,
+    "nvram_offset": "0x7f0000",
+    "nvram_crc8": "0x2f",
+    "private": true
   }
 }

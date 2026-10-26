@@ -1,0 +1,22 @@
+#!/bin/sh
+# Read-only evidence collection; no devmem, nvram writes or interface changes.
+echo '=== identity ==='
+uname -a
+cat /etc/openwrt_release
+cat /proc/uptime
+tr '\000' '\n' < /sys/firmware/devicetree/base/model
+echo '=== memory and mappings ==='
+cat /proc/meminfo
+cat /proc/iomem
+echo '=== interrupt routing ==='
+cat /proc/interrupts
+echo '=== flash layout ==='
+cat /proc/mtd
+echo '=== devices ==='
+ls -l /sys/bus/bcma/devices /sys/bus/pci/devices
+echo '=== network ==='
+ip -d link show
+ip addr show
+ip route show
+echo '=== kernel boot log ==='
+dmesg

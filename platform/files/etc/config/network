@@ -1,0 +1,18 @@
+config interface 'loopback'
+	option device 'lo'
+	option proto 'static'
+	option ipaddr '127.0.0.1'
+	option netmask '255.0.0.0'
+
+config device
+	option name 'br-lab'
+	option type 'bridge'
+	list ports 'lan1'
+	list ports 'lan2'
+	list ports 'lan3'
+	list ports 'wan'
+
+config interface 'lab'
+	option device 'br-lab'
+	option proto 'dhcp'
+	option hostname 'ac6-clean-lab'

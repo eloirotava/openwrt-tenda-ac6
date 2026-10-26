@@ -1,3 +1,38 @@
+# Compilação somente no GHA — instrução do dono em 2026-10-26
+O build local foi interrompido por SIGTERM no grupo 1210170.
+Workflow novo em .github/workflows/build-clean-platform.yml; nenhum binário
+local será usado no aparelho. O script recusa compilação fora do GHA.
+
+# Atualização — 2026-10-26
+O usuário confirmou que a bancada será montada mais tarde.
+Prioridade corrigida: plataforma OpenWrt do zero antes da casca.
+
+Implementado suporte novo em platform/: DTS, perfil RAM-only, config seed,
+rede cliente DHCP nas quatro portas e coleta de diagnóstico somente leitura.
+Usados Linux/OpenWrt upstream e backup original da flash. Nenhum código,
+DTS ou patch do porte anterior foi importado.
+
+Verificações concluídas:
+- make defconfig reconhece o perfil tenda_ac6-v1.
+- kernel 6.12.74 obtido do kernel.org: hash confere com OpenWrt.
+- pré-processamento e dtc: PASS, zero avisos.
+- modelo, memória, console, topologia, phandle CPU e status: PASS.
+- patch de registro DTB aplicado em dry-run: PASS.
+- NVRAM ativa: CRC8 0x2f válido, boardnum=ac6.
+- scripts shell: sh -n PASS.
+
+Build completo iniciado com dois jobs e nice 19, PID inicial 1210170,
+logs e resultado em reports/platform-build/. O primeiro estágio download
+também compila ferramentas host de descompressão. Não confundir esse estágio
+com kernel/imagem compilados. Consultar o estado atual antes de informar
+sucesso. Nada foi publicado nem carregado no AC6.
+
+Ainda pendentes: conclusão do build, inspeção da imagem, boot RAM, Ethernet,
+validação PCIe/DMA, depois casca e dois rádios. DTS compilado não prova
+que o driver Ethernet funciona. Hipóteses de hardware em docs/PLATFORM.md.
+
+---
+## Histórico da preparação de 2026-10-24
 # Estado — 2026-10-24
 ## Feito
 - Repositório independente em /root/ac6-casca-clean na VPS, sem remote.

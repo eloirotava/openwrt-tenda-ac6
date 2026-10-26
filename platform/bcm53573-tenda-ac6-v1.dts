@@ -1,0 +1,62 @@
+// SPDX-License-Identifier: GPL-2.0-or-later OR MIT
+/dts-v1/;
+
+#include "bcm53573.dtsi"
+
+/ {
+	compatible = "tenda,ac6-v1", "brcm,bcm53573";
+	model = "Tenda AC6 v1 (clean platform bring-up)";
+
+	chosen {
+		bootargs = "console=ttyS0,115200 earlycon loglevel=7";
+	};
+
+	/* 64 MiB low RAM view. Validate against CFE before the first boot. */
+	memory@0 {
+		device_type = "memory";
+		reg = <0x00000000 0x04000000>;
+	};
+};
+
+/*
+ * Factory NVRAM: vlan1ports=0 1 2 5*, vlan2ports=3 5, et0phyaddr=30.
+ * The inherited gigabit/external-switch wiring is not the AC6 topology.
+ * Port labels identify switch indices; chassis order requires a cable test.
+ */
+&gmac0 {
+	fixed-link {
+		speed = <100>;
+		full-duplex;
+	};
+};
+
+&switch {
+	compatible = "brcm,bcm5325";
+	status = "okay";
+
+	ports {
+		port@0 { label = "lan1"; };
+		port@1 { label = "lan2"; };
+		port@2 { label = "lan3"; };
+		port@3 { label = "wan"; };
+
+		/delete-node/ port@4;
+		/delete-node/ port@8;
+
+		port@5 {
+			label = "cpu";
+			ethernet = <&gmac0>;
+			phy-mode = "mii";
+			fixed-link {
+				speed = <100>;
+				full-duplex;
+			};
+		};
+	};
+};
+
+/* No endpoint driver in this first Ethernet/serial experiment. */
+&pcie0 { status = "disabled"; };
+&gmac1 { status = "disabled"; };
+&ehci { status = "disabled"; };
+&ohci { status = "disabled"; };

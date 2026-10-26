@@ -2,8 +2,9 @@
 Objetivo: OpenWrt com kernel moderno e os DOIS rádios estáveis, reutilizando
 o núcleo do wl.ko de fábrica através de uma camada de compatibilidade nova.
 
-Estado: preparação e auditoria do binário; ainda não existe driver novo
-carregável nem imagem validada. Nenhum arquivo da implementação anterior
+Estado: suporte de placa novo implementado e DTB validado; build completo
+da imagem RAM iniciado em 2026-10-26. Ainda não existe driver novo
+carregável nem imagem validada no aparelho. Nenhum arquivo da implementação anterior
 foi copiado para esta árvore. Os registros anteriores são referência, não
 prova de funcionamento da versão nova.
 
@@ -37,3 +38,13 @@ Não chamar os entrypoints Linux antigos: eles ainda usam o ABI 2.6.36.
 python3 tests/test_stock_boundary.py
 
 Os testes precisam do blob privado e de binutils-arm-linux-gnueabi.
+
+## Plataforma antes do Wi-Fi
+Ver docs/PLATFORM.md. O suporte novo está em platform/.
+Aplicação em checkout pristine: python3 tools/apply_platform.py upstream
+Configuração: make -C upstream defconfig
+Build: workflow .github/workflows/build-clean-platform.yml no repositório privado.
+Compilar somente no GHA; tools/build_platform.sh recusa execução local.
+Estado e logs: reports/platform-build/{stage,build.log,exit-code}.
+Ausência de exit-code significa que o processo ainda não registrou conclusão;
+confira também o PID, não presuma atividade apenas pela ausência do arquivo.
