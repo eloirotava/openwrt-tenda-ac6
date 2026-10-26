@@ -8,6 +8,8 @@
 #include <linux/version.h>
 #include <linux/pci.h>
 #include <linux/dma-mapping.h>
+#include <linux/preempt.h>
+#include <linux/irqflags.h>
 #include <linux/io.h>
 
 /* API DMA pci_* (removida no 5.18) */
@@ -19,12 +21,15 @@
 
 /*
  * recebem o device de DMA (osl_dmadev): no PCI e &pdev->dev, no core d11
- * do SoC (SI_BUS) e o dma_dev do bcma
+ * do SoC (SI_BUS) e o dma_dev do bcma.  Usa GFP_KERNEL no probe (process
+ * context) para nao esgotar o atomic coherent pool de 256 KiB no 2o radio.
  */
 static inline void *pci_alloc_consistent(struct device *dev, size_t size,
 	dma_addr_t *handle)
 {
-	return dma_alloc_coherent(dev, size, handle, GFP_ATOMIC);
+	gfp_t gfp = (in_atomic() || irqs_disabled()) ? GFP_ATOMIC : GFP_KERNEL;
+
+	return dma_alloc_coherent(dev, size, handle, gfp | __GFP_ZERO);
 }
 
 static inline void pci_free_consistent(struct device *dev, size_t size,
