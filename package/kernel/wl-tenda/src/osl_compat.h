@@ -8,6 +8,8 @@
 #include <linux/version.h>
 #include <linux/pci.h>
 #include <linux/dma-mapping.h>
+#include <linux/mm.h>
+#include <linux/vmalloc.h>
 #include <linux/preempt.h>
 #include <linux/irqflags.h>
 #include <linux/io.h>
@@ -41,6 +43,21 @@ static inline void pci_free_consistent(struct device *dev, size_t size,
 static inline dma_addr_t pci_map_single(struct device *dev, void *ptr,
 	size_t size, int dir)
 {
+	/*
+	 * No 6.x o dma_map_single() recusa (dev_WARN_ONCE "rejecting DMA map
+	 * of vmalloc memory") e devolve erro para enderecos vmalloc, deixando
+	 * o buffer fora do anel.  Alguns buffers de RX do nucleo do wl vivem
+	 * em area vmalloc (nao-linear); como cabem numa pagina, mapeia pela
+	 * pagina do vmalloc.  O caso normal (kmalloc/skb, linear) nao e
+	 * vmalloc e cai direto no dma_map_single().
+	 */
+	if (is_vmalloc_addr(ptr)) {
+		unsigned long off = offset_in_page(ptr);
+
+		if (off + size <= PAGE_SIZE)
+			return dma_map_page(dev, vmalloc_to_page(ptr), off,
+				size, (enum dma_data_direction)dir);
+	}
 	return dma_map_single(dev, ptr, size, (enum dma_data_direction)dir);
 }
 
