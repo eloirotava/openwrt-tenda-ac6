@@ -14,6 +14,32 @@
 #include <linux/irqflags.h>
 #include <linux/io.h>
 
+/*
+ * dma_map_single() do 6.x recusa enderecos vmalloc (dev_WARN_ONCE
+ * "rejecting DMA map of vmalloc memory" e devolve DMA_MAPPING_ERROR).  O
+ * osl_dma_map() do linux_osl.c (proprietario) chama dma_map_single() direto
+ * para buffers de RX que as vezes vivem em area vmalloc (visto na serial em
+ * wlc_bmac_init -> _dma_rxfill -> osl_dma_map), deixando o buffer fora do
+ * anel.  Como este cabecalho entra em todos os fontes (-include no Kbuild),
+ * interceptamos dma_map_single(): para vmalloc que cabe numa pagina, mapeia
+ * pela pagina; o caso linear normal (kmalloc/skb) segue no caminho padrao.
+ */
+static inline dma_addr_t osl_compat_map_single(struct device *dev, void *ptr,
+	size_t size, enum dma_data_direction dir)
+{
+	if (is_vmalloc_addr(ptr)) {
+		unsigned long off = offset_in_page(ptr);
+
+		if (off + size <= PAGE_SIZE)
+			return dma_map_page(dev, vmalloc_to_page(ptr), off,
+				size, dir);
+	}
+	return dma_map_single_attrs(dev, ptr, size, dir, 0);
+}
+#undef dma_map_single
+#define dma_map_single(d, p, s, r) \
+	osl_compat_map_single((d), (p), (size_t)(s), (enum dma_data_direction)(r))
+
 /* API DMA pci_* (removida no 5.18) */
 #ifndef PCI_DMA_TODEVICE
 #define PCI_DMA_BIDIRECTIONAL	DMA_BIDIRECTIONAL
@@ -43,21 +69,6 @@ static inline void pci_free_consistent(struct device *dev, size_t size,
 static inline dma_addr_t pci_map_single(struct device *dev, void *ptr,
 	size_t size, int dir)
 {
-	/*
-	 * No 6.x o dma_map_single() recusa (dev_WARN_ONCE "rejecting DMA map
-	 * of vmalloc memory") e devolve erro para enderecos vmalloc, deixando
-	 * o buffer fora do anel.  Alguns buffers de RX do nucleo do wl vivem
-	 * em area vmalloc (nao-linear); como cabem numa pagina, mapeia pela
-	 * pagina do vmalloc.  O caso normal (kmalloc/skb, linear) nao e
-	 * vmalloc e cai direto no dma_map_single().
-	 */
-	if (is_vmalloc_addr(ptr)) {
-		unsigned long off = offset_in_page(ptr);
-
-		if (off + size <= PAGE_SIZE)
-			return dma_map_page(dev, vmalloc_to_page(ptr), off,
-				size, (enum dma_data_direction)dir);
-	}
 	return dma_map_single(dev, ptr, size, (enum dma_data_direction)dir);
 }
 
