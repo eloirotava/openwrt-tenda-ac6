@@ -248,12 +248,20 @@ apply_all() {
 		up="$up $r"
 	done
 	# o 5 GHz (d11 do SoC) as vezes sobe surdo (beacon sai, RX = 0) no 1o up
-	# depois do boot; um down/up destrava
-	for r in $up; do wl -i "$r" up; done
-	for r in $up; do wl -i "$r" down; done
-	for r in $up; do wl -i "$r" up; done
-	for r in $up; do radio_bss_up "$r"; done
+	# depois do boot; um down/up destrava.  Sobe UM radio de cada vez, inteiro
+	# (up/down/up + bss), e deixa assentar: subir os dois em rajada junto, com
+	# o nas logo atras, disparava uma corrida no init de DMA do core d11 (o
+	# RX-fill do bmac_init) que travava o SoC -- reset silencioso por watchdog
+	# ~53 s depois do boot (sem oops; os detectores de softlockup nao pegam).
+	for r in $up; do
+		wl -i "$r" up
+		wl -i "$r" down
+		wl -i "$r" up
+		radio_bss_up "$r"
+		sleep 1
+	done
 	for ifn in $(cat $NVDIR/ports 2>/dev/null); do port_fix "$ifn"; done
+	sleep 2			# radios assentados antes de o nas abrir o device
 	auth_start
 	lock -u $NVDIR.cfg
 }
