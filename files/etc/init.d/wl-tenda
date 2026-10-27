@@ -39,12 +39,10 @@ guard_reset_instance() {
 
 # o 43217 (2.4 GHz, PCIe) e pego pelo bcma-pci-bridge (vira bcma1) antes do
 # wl: solta para o wl_pci_probe.  O 5 GHz e o d11 do SoC (bcma0), sem bridge.
-# Com twin_mode=1 (padrao), carrega dois gemeos isolados em memoria:
-#   - wl: 5 GHz (SI_BUS, wl1, unit_base=1)
-#   - w2: 2.4 GHz (PCI_BUS, wl0, unit_base=0) carregado via wl -L sem duplicar na flash
+# Um unico wl.ko atende os dois radios (bus_mode=0/unit_base=-1 por padrao):
+# carregar um 2o modulo estourava a janela de modulos do ARM32 (execmem) + RAM.
 load_wl() {
-	local d twin shadow ko
-	config_get twin guard twin_mode 1
+	local d shadow
 	config_get shadow guard pcie_shadow 0
 
 	for d in /sys/bus/pci/drivers/bcma-pci-bridge/*:*; do
@@ -55,18 +53,8 @@ load_wl() {
 		esac
 	done
 
-	if [ "$twin" = "1" ]; then
-		grep -q '^wl ' /proc/modules || \
-			insmod wl bus_mode=1 unit_base=1 || return 1
-		if ! grep -q '^w2 ' /proc/modules; then
-			ko=$(ls /lib/modules/*/wl.ko 2>/dev/null | head -n 1)
-			[ -n "$ko" ] || { log "wl.ko nao encontrado"; return 1; }
-			wl -L "$ko" w2 "bus_mode=2 unit_base=0 pcie_shadow=$shadow" || return 1
-		fi
-	else
-		grep -q '^wl ' /proc/modules || \
-			insmod wl pcie_shadow="$shadow" || return 1
-	fi
+	grep -q '^wl ' /proc/modules || \
+		insmod wl pcie_shadow="$shadow" || return 1
 }
 
 stop_service() {
@@ -75,7 +63,6 @@ stop_service() {
 		[ -e "$r" ] || continue
 		ip link set "${r##*/}" down 2>/dev/null
 	done
-	rmmod w2 2>/dev/null
 	rmmod wl 2>/dev/null
 	return 0
 }

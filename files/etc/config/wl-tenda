@@ -1,14 +1,11 @@
 # Driver wl (Broadcom 9.10) - ver /etc/init.d/wl-tenda. Os radios ficam no
 # /etc/config/wireless (type broadcom).
 
-# depois de max_fails boots seguidos sem ficar estavel, o wl nao carrega
-# twin_mode=1 carrega dois gemeos isolados: wl (5 GHz, SI_BUS) + w2 (2.4 GHz, PCI_BUS).
-# twin_mode=0 (padrao): um unico wl.ko atende os dois radios. O modo gemeos
-# estourava a janela de modulos do ARM32 (execmem) + RAM no 2o init_module
-# (OOM matava o wl); modulo unico com DMA coerente (GFP_KERNEL) anexa wl0
-# (2.4 PCIe) e wl1 (5 GHz d11 rev 56) estavel, sem travar o SoC.
+# depois de max_fails boots seguidos sem ficar estavel, o wl nao carrega.
+# Um unico wl.ko atende os dois radios -- wl0 (2.4 PCIe) e wl1 (5 GHz d11
+# rev 56) -- com DMA coerente (GFP_KERNEL). O antigo modo gemeos (2 modulos)
+# estourava a janela de modulos do ARM32 (execmem) + RAM no 2o init_module.
 config guard 'guard'
 	option max_fails '3'
 	option stable_secs '600'
-	option twin_mode '0'
 	option pcie_shadow '0'
