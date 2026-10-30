@@ -1,0 +1,8 @@
+libcurve25519-generic.ko
+libcurve25519.ko
+udp_tunnel.ko
+ip6_udp_tunnel.ko
+poly1305-arm.ko
+chacha-neon.ko
+libchacha20poly1305.ko
+wireguard.ko
