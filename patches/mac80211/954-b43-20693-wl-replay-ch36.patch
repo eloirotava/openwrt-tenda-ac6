@@ -28,9 +28,9 @@ index 194986c..df8a212 100644
 + * phydump of both drivers). Narrows down what the 20693 / PHY rev 24 init
 + * is missing; not a fix by itself.
 + */
-+static int ac20693_replay = 1;
++static int ac20693_replay = 0;	/* 1 aborta o SoC no canal 36 (panic em b43_phy_ac_op_phy_write) */
 +module_param_named(ac20693_replay, ac20693_replay, int, 0644);
-+MODULE_PARM_DESC(ac20693_replay, "ch 36: replay wl radio/PHY values (1 = radio+PHY, 2 = radio, 3 = PHY)");
++MODULE_PARM_DESC(ac20693_replay, "ch 36: replay wl radio/PHY values (0 = off, default; 1 = radio+PHY, 2 = radio, 3 = PHY; the PHY table aborts the SoC)");
 +
  static int ac20693_rcal = 8;
  module_param_named(ac20693_rcal, ac20693_rcal, int, 0444);
