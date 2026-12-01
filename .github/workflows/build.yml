@@ -194,8 +194,10 @@ jobs:
           for p in kmod-wireguard wireguard-tools; do
             grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "falta $p"; exit 1; }
           done
-          # CONFIG_IPV6 volta pelo defconfig; o IPv6 sai em runtime
-          # (files/etc/uci-defaults/81-sem-ipv6) e os clientes DHCPv6/RA nao entram
+          # IPv6 fora do build (pacotes e kernel): mostra o que ficou e quem
+          # seleciona IPV6, para ajustar o seed se o defconfig religar
+          grep -E '^(# )?CONFIG_(IPV6|KERNEL_IPV6)[ =]' .config
+          grep -rlE 'select IPV6|select KERNEL_IPV6' Config.in config/ target/ 2>/dev/null | head || true
           for p in odhcp6c odhcpd-ipv6only odhcpd; do
             ! grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "$p voltou"; exit 1; }
           done
