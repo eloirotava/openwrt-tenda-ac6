@@ -198,7 +198,8 @@ jobs:
           # seleciona IPV6, para ajustar o seed se o defconfig religar
           grep -E '^(# )?CONFIG_(IPV6|KERNEL_IPV6)[ =]' .config
           grep -rlE 'select IPV6|select KERNEL_IPV6' Config.in config/ target/ 2>/dev/null | head || true
-          for p in odhcp6c odhcpd-ipv6only odhcpd; do
+          for p in odhcp6c odhcpd-ipv6only odhcpd apk-mbedtls ca-bundle libmbedtls \
+                   uclient-fetch usign procd-ujail kmod-nf-conntrack6; do
             ! grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "$p voltou"; exit 1; }
           done
           grep -E '^CONFIG_PACKAGE_(apk|ubi|odhcpd|kmod-ipv6|kmod-udptunnel)' .config || true

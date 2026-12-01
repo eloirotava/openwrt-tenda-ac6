@@ -50,6 +50,18 @@ CONFIG_CCACHE=y
 # CONFIG_PACKAGE_odhcp6c is not set
 # CONFIG_PACKAGE_apk-mbedtls is not set
 # CONFIG_PACKAGE_ubi-utils is not set
+# sem HTTPS no sistema (so servia ao apk/sysupgrade por URL; o wsudp tem TLS
+# proprio e usa /etc/ac6-wg/ca.der): sai o mbedtls e o pacote de certificados
+# CONFIG_PACKAGE_uclient-fetch is not set
+# CONFIG_PACKAGE_libuclient is not set
+# CONFIG_PACKAGE_libustream-mbedtls is not set
+# CONFIG_PACKAGE_libmbedtls is not set
+# CONFIG_PACKAGE_ca-bundle is not set
+# assinatura de pacotes (sem apk) e sandbox do procd
+# CONFIG_PACKAGE_openwrt-keyring is not set
+# CONFIG_PACKAGE_usign is not set
+# CONFIG_PACKAGE_procd-seccomp is not set
+# CONFIG_PACKAGE_procd-ujail is not set
 # WireGuard na imagem, do mesmo build do kernel (modulo de fora travava o
 # AC6). O wsudp (WG dentro de WSS) vem da release privada stock-wl.
 CONFIG_PACKAGE_kmod-wireguard=y
