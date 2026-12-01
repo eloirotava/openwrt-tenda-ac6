@@ -62,10 +62,14 @@ jobs:
           ./scripts/fetch-brcm.sh $P/src/brcm
           gh release download stock-wl -R ${{ github.repository }} -p wl.ko -O stock-wl.ko
           gh release download stock-wl -R ${{ github.repository }} -p stock-userland.tgz
+          # wsudp: transporte do WG dentro de WSS (rede do lab bloqueia UDP)
+          gh release download stock-wl -R ${{ github.repository }} -p wsudp
           sha256sum -c - <<-EOT
           807907f25bae036f16e284b501793df634a74fc59d524abcc3de55117212baae  stock-wl.ko
           e8faf050a3df044aa7dcd0f5c00b76a2bfe75d6c521e6d5ff03d3b8c4dc948c1  stock-userland.tgz
+          f5ea19091023f3df405c2b708a6e172837e5138f39f27b60efb7b29b7e8b9790  wsudp
           EOT
+          install -D -m 755 wsudp src/files/usr/bin/wsudp
           mkdir -p $P/src/core
           CROSS_COMPILE=arm-linux-gnueabi- ./scripts/prep-core.sh stock-wl.ko $P/src/core/wl_core.o
           mkdir -p src/package/kernel/wl-tenda
@@ -186,11 +190,13 @@ jobs:
           done
           ! grep -q '^CONFIG_PACKAGE_kmod-b43=y' .config || { echo "b43 ainda na imagem"; exit 1; }
           ! grep -q '^CONFIG_PACKAGE_luci-base=y' .config || { echo "LuCI voltou por dependencia"; exit 1; }
-          # kmod-wireguard no mesmo build do kernel da imagem (config com
-          # DEBUG_SPINLOCK etc.): modulo de fora travava no wg setconf
-          echo 'CONFIG_PACKAGE_kmod-wireguard=m' >> .config
-          make defconfig
-          grep -E '^CONFIG_PACKAGE_kmod-(wireguard|crypto-lib-|udptunnel)' .config
+          # enxuto: WG na imagem, sem IPv6 e sem apk
+          for p in kmod-wireguard wireguard-tools; do
+            grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "falta $p"; exit 1; }
+          done
+          ! grep -q '^CONFIG_IPV6=y' .config || { echo "IPv6 voltou"; exit 1; }
+          ! grep -q '^CONFIG_PACKAGE_odhcp6c=y' .config || { echo "odhcp6c voltou"; exit 1; }
+          grep -E '^CONFIG_PACKAGE_(apk|ubi|odhcpd|kmod-ipv6|kmod-udptunnel)' .config || true
 
       - name: Compila
         run: |
@@ -212,31 +218,6 @@ jobs:
           find src/build_dir/target-*/linux-bcm53xx_generic/*/backports-* -name 'b43.ko' -exec cp -v {} out/ \; || true
           ls -la out
           test -n "$(ls out/*squashfs* 2>/dev/null)"
-
-      # SDK desta imagem: os kmods do b43.yml so carregam no kernel dela
-      # (o SDK oficial tem outro struct module)
-      - name: Modulos WireGuard
-        run: |
-          mkdir -p wg/modules
-          B=$(ls -d src/build_dir/target-*/linux-bcm53xx_generic)
-          for m in wireguard udp_tunnel ip6_udp_tunnel libchacha20poly1305 libcurve25519-generic \
-                   chacha-neon chacha-generic poly1305-arm libchacha libpoly1305 libcurve25519; do
-            find $B -name "$m.ko" -not -path '*/backports-*' -exec cp -v {} wg/modules/ \; || true
-          done
-          find src/bin/targets src/bin/packages -name 'kmod-*' | grep -E 'wireguard|crypto-lib|udptunnel|crypto-kpp' | xargs -r cp -v -t wg/
-          ls src/bin/targets/bcm53xx/generic/packages/ | grep -E '^kernel' | tee wg/KERNEL_PKG
-          K=$(ls -d $B/linux-6.*)
-          cp $K/.config wg/kernel.config
-          grep -E 'WIREGUARD|CURVE25519|CHACHA|POLY1305|DEBUG_SPINLOCK|KERNEL_MODE_NEON' $K/.config | tee wg/CONFIG_WG
-          for f in wg/modules/*.ko; do echo "$f $(strings $f | grep -m1 vermagic=)"; done
-          echo "commit ${{ github.sha }}" > wg/BUILD
-          ls -la wg wg/modules
-          test -f wg/modules/wireguard.ko
-
-      - uses: actions/upload-artifact@v4
-        with:
-          name: kmod-wireguard
-          path: wg/
 
       - uses: actions/upload-artifact@v4
         with:

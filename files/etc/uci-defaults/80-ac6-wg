@@ -1,0 +1,6 @@
+#!/bin/sh
+# o sysupgrade nao guarda os links de /etc/rc.d: religa o tunel se ha chaves
+[ -f /etc/ac6-wg/wg.conf ] && /etc/init.d/ac6-wg enable
+# bundle antigo (wg/wsudp/modulos fora da imagem) nao serve mais
+rm -f /etc/ac6-wg/bundle.tar.gz
+exit 0
