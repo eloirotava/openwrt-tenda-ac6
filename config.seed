@@ -54,7 +54,6 @@ CONFIG_CCACHE=y
 # CONFIG_PACKAGE_ca-bundle is not set
 # assinatura de pacotes (sem apk) e sandbox do procd
 # CONFIG_PACKAGE_openwrt-keyring is not set
-# CONFIG_PACKAGE_usign is not set
 # CONFIG_PACKAGE_procd-seccomp is not set
 # CONFIG_PACKAGE_procd-ujail is not set
 # WireGuard na imagem, do mesmo build do kernel (modulo de fora travava o
