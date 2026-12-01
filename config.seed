@@ -41,13 +41,8 @@ CONFIG_KERNEL_EARLY_PRINTK=y
 # ccache (dir: src/.ccache, em cache no GHA)
 CONFIG_DEVEL=y
 CONFIG_CCACHE=y
-# enxuto: sem IPv6 (lab e casa sao IPv4), sem gerenciador de pacotes (sem
-# espaco para instalar nada) e sem ferramentas de UBI (a flash e NOR)
-# CONFIG_IPV6 is not set
-# CONFIG_KERNEL_IPV6 is not set
-# CONFIG_PACKAGE_odhcpd-ipv6only is not set
-# CONFIG_PACKAGE_odhcpd is not set
-# CONFIG_PACKAGE_odhcp6c is not set
+# enxuto: sem gerenciador de pacotes (sem espaco para instalar nada) e sem
+# ferramentas de UBI (a flash e NOR). IPv6 fica: no 25.12 e def_bool y.
 # CONFIG_PACKAGE_apk-mbedtls is not set
 # CONFIG_PACKAGE_ubi-utils is not set
 # sem HTTPS no sistema (so servia ao apk/sysupgrade por URL; o wsudp tem TLS
