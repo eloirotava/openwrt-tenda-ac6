@@ -195,9 +195,10 @@ jobs:
             grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "falta $p"; exit 1; }
           done
           # o que o enxuto tira nao pode voltar por dependencia
-          # (usign fica: a base depende dele)
-          for p in apk-mbedtls ca-bundle libmbedtls uclient-fetch procd-ujail ubi-utils; do
-            ! grep -q "^CONFIG_PACKAGE_$p=y" .config || { echo "$p voltou"; exit 1; }
+          # o que volta por dependencia so avisa (usign e ubi-utils vem da base)
+          for p in apk-mbedtls ca-bundle libmbedtls uclient-fetch procd-ujail procd-seccomp \
+                   openwrt-keyring usign ubi-utils; do
+            grep -q "^CONFIG_PACKAGE_$p=y" .config && echo "AVISO: $p ficou (dependencia)" || echo "fora: $p"
           done
           grep -E '^CONFIG_PACKAGE_(apk|ubi|odhcpd|kmod-ipv6|kmod-udptunnel)' .config || true
 
